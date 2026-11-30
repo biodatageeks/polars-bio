@@ -5752,10 +5752,12 @@ class AnnotationLazyFrameWrapper:
                 ]
                 query_df = query_df.select(*select_exprs)
 
+            # Keep predicate pushdown on so a later filter (after this
+            # projection) still reaches DataFusion, e.g. an indexed region read.
             new_lf = _lazy_scan(
                 query_df,
                 False,
-                False,
+                self._predicate_pushdown,
                 table.name,
                 input_fmt,
                 self._file_path,

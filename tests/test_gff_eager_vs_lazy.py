@@ -110,3 +110,32 @@ def test_gff_second_projection_preserves_computed_id():
         .collect()
     )
     assert genes["ID"].to_list() == ["ensg00000223972.5"]
+
+
+def test_gff_filter_after_projection_reaches_datafusion(monkeypatch):
+    import polars_bio.pushdown as pushdown
+
+    pushed_plans = []
+    apply_predicate_pushdown = pushdown.apply_predicate_pushdown
+
+    def spy(query_df, predicate, *args, **kwargs):
+        query_df, needs_client = apply_predicate_pushdown(
+            query_df, predicate, *args, **kwargs
+        )
+        pushed_plans.append(query_df.optimized_logical_plan().display_indent())
+        return query_df, needs_client
+
+    monkeypatch.setattr(pushdown, "apply_predicate_pushdown", spy)
+    ids = (
+        pb.scan_gff(f"{DATA_DIR}/io/gff/multi_chrom.gff3.gz")
+        .select(["chrom", "ID"])
+        .filter(pl.col("chrom") == "chr1")
+        .select("ID")
+        .collect()
+    )
+
+    assert ids.height == 90
+    # The indexed GFF provider must receive the chrom filter, not only Polars.
+    assert len(pushed_plans) == 1
+    scan = next(line for line in pushed_plans[0].splitlines() if "TableScan" in line)
+    assert "filters=[" in scan and 'chrom = Utf8("chr1")' in scan
