@@ -296,8 +296,8 @@ result SHALL be null. A null input SHALL give null.
 
 polars-bio SHALL provide `seq.hash(canonical=False)`, returning the XXH3
 64-bit hash (seed 0) of the sequence bytes as UInt64. With `canonical=True`
-it SHALL return the smaller of the hash of the sequence and the hash of its
-DNA reverse complement. Hash values SHALL NOT change between releases or
+it SHALL normalize U/u to T/t, preserve case, and return the smaller hash
+of the two DNA strands. Hash values SHALL NOT change between releases or
 platforms. A null input SHALL give null.
 
 #### Scenario: Stable values

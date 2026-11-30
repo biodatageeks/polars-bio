@@ -1844,7 +1844,7 @@ dependencies = [
 [[package]]
 name = "datafusion-bio-function-fastqc"
 version = "0.26.1"
-source = "git+https://github.com/biodatageeks/datafusion-bio-functions.git?rev=b057c83bd0973eda51f48010aea9255b56150078#b057c83bd0973eda51f48010aea9255b56150078"
+source = "git+https://github.com/biodatageeks/datafusion-bio-functions.git?rev=bee7fb6f29da508af1420adf347c60c675dffb0a#bee7fb6f29da508af1420adf347c60c675dffb0a"
 dependencies = [
  "datafusion",
  "futures",
@@ -1854,7 +1854,7 @@ dependencies = [
 [[package]]
 name = "datafusion-bio-function-pileup"
 version = "0.27.1"
-source = "git+https://github.com/biodatageeks/datafusion-bio-functions.git?rev=b057c83bd0973eda51f48010aea9255b56150078#b057c83bd0973eda51f48010aea9255b56150078"
+source = "git+https://github.com/biodatageeks/datafusion-bio-functions.git?rev=bee7fb6f29da508af1420adf347c60c675dffb0a#bee7fb6f29da508af1420adf347c60c675dffb0a"
 dependencies = [
  "async-trait",
  "datafusion",
@@ -1868,7 +1868,7 @@ dependencies = [
 [[package]]
 name = "datafusion-bio-function-ranges"
 version = "0.27.1"
-source = "git+https://github.com/biodatageeks/datafusion-bio-functions.git?rev=b057c83bd0973eda51f48010aea9255b56150078#b057c83bd0973eda51f48010aea9255b56150078"
+source = "git+https://github.com/biodatageeks/datafusion-bio-functions.git?rev=bee7fb6f29da508af1420adf347c60c675dffb0a#bee7fb6f29da508af1420adf347c60c675dffb0a"
 dependencies = [
  "ahash",
  "async-trait",
@@ -1886,7 +1886,7 @@ dependencies = [
 [[package]]
 name = "datafusion-bio-function-seq"
 version = "0.27.1"
-source = "git+https://github.com/biodatageeks/datafusion-bio-functions.git?rev=b057c83bd0973eda51f48010aea9255b56150078#b057c83bd0973eda51f48010aea9255b56150078"
+source = "git+https://github.com/biodatageeks/datafusion-bio-functions.git?rev=bee7fb6f29da508af1420adf347c60c675dffb0a#bee7fb6f29da508af1420adf347c60c675dffb0a"
 dependencies = [
  "datafusion",
  "twox-hash",
@@ -7328,7 +7328,7 @@ checksum = "13c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292"
 [[package]]
 name = "superintervals"
 version = "0.29.1"
-source = "git+https://github.com/biodatageeks/datafusion-bio-functions.git?rev=b057c83bd0973eda51f48010aea9255b56150078#b057c83bd0973eda51f48010aea9255b56150078"
+source = "git+https://github.com/biodatageeks/datafusion-bio-functions.git?rev=bee7fb6f29da508af1420adf347c60c675dffb0a#bee7fb6f29da508af1420adf347c60c675dffb0a"
 dependencies = [
  "aligned-vec",
  "serde",

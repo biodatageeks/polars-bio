@@ -34,6 +34,15 @@ def s():
     return pl.col("s")
 
 
+def oracle_sql(frame, projection):
+    table = "seq_biopython_oracle_inputs"
+    pb.from_polars(table, frame.with_row_index("row_id"))
+    try:
+        return pb.sql(f"SELECT {projection} FROM {table} ORDER BY row_id").collect()
+    finally:
+        pb.ctx.deregister_table(table)
+
+
 def revcomp(seq):
     return seq[::-1].translate(str.maketrans("ACGTacgt", "TGCAtgca"))
 
@@ -206,7 +215,7 @@ def _cds_corpus(rng, table):
     return out
 
 
-@pytest.mark.parametrize("table", [1, 2, 4, 11, 25, 27, 28, 31])
+@pytest.mark.parametrize("table", CODON_TABLES)
 def test_cds_matches_biopython(table):
     Seq = pytest.importorskip("Bio.Seq").Seq
     checks = {
@@ -705,6 +714,52 @@ def test_gc_skew_matches_biopython():
         assert got == [GC_skew(x, window) for x in seqs]
 
 
+@pytest.mark.parametrize(
+    "window,step", [(1, 1), (5, 1), (5, 2), (4, 4), (3, 7), (100, 1)]
+)
+def test_gc_windows_match_biopython_per_slice(window, step):
+    from Bio.SeqUtils import GC_skew, gc_fraction
+
+    # On this alphabet Biopython's ignore/remove policies correspond to
+    # polars-bio's length/acgt denominators, except for an all-ambiguous slice.
+    seqs = [None, "", "g", "NNNNNN", "GGc--NacgTN", "gG" * 31 + "R-Y" + "Cc" * 17]
+    df = pl.DataFrame({"s": seqs})
+    expected = []
+    for seq in seqs:
+        if seq is None:
+            expected.append((None, None, None))
+            continue
+        slices = [seq[start : start + window] for start in range(0, len(seq), step)]
+        expected.append(
+            (
+                [GC_skew(piece, window)[0] for piece in slices],
+                [gc_fraction(piece, ambiguous="ignore") for piece in slices],
+                [
+                    (
+                        gc_fraction(piece, ambiguous="remove")
+                        if any(base in "ACGTacgt" for base in piece)
+                        else None
+                    )
+                    for piece in slices
+                ],
+            )
+        )
+
+    expr = df.select(
+        skew=s().seq.gc_skew(window, step),
+        length_gc=s().seq.gc_content_windows(window, step),
+        acgt_gc=s().seq.gc_content_windows(window, step, denominator="acgt"),
+    )
+    sql = oracle_sql(
+        df,
+        f"seq_gc_skew(s, {window}, {step}), "
+        f"seq_gc_content_windows(s, {window}, {step}), "
+        f"seq_gc_content_windows(s, {window}, {step}, 'acgt')",
+    )
+    assert expr.rows() == expected
+    assert sql.rows() == expected
+
+
 def test_gc_content_windows():
     out = col(["GGCCAAAT", "GGCCAA", "", None], s().seq.gc_content_windows(4))
     assert out.dtype == pl.List(pl.Float64)
@@ -752,46 +807,83 @@ def test_molecular_weight_probes():
     )
 
 
-def test_molecular_weight_matches_biopython():
-    molecular_weight = pytest.importorskip("Bio.SeqUtils").molecular_weight
+@pytest.mark.parametrize(
+    "seq_type,double_stranded",
+    [
+        ("DNA", False),
+        ("DNA", True),
+        ("RNA", False),
+        ("RNA", True),
+        ("protein", False),
+    ],
+)
+@pytest.mark.parametrize("circular", [False, True])
+@pytest.mark.parametrize("monoisotopic", [False, True])
+def test_molecular_weight_matches_biopython(
+    seq_type, double_stranded, circular, monoisotopic
+):
+    from Bio.SeqUtils import molecular_weight
+
     rng = random.Random(19)
-    alphabets = {"DNA": "ACGT", "RNA": "ACGU", "protein": "ACDEFGHIKLMNPQRSTVWY"}
-    rejected = 0
-    for seq_type, letters in alphabets.items():
-        seqs = [
-            "".join(rng.choice(letters) for _ in range(rng.choice([0, 1, 9, 200])))
-            for _ in range(30)
-        ]
-        seqs += [seqs[5].lower(), seqs[6] + "N", seqs[7] + "X", "B", "MOUK", "AC GT"]
-        for double_stranded in (False, True) if seq_type != "protein" else (False,):
-            for circular in (False, True):
-                for monoisotopic in (False, True):
-                    want = []
-                    for seq in seqs:
-                        try:
-                            want.append(
-                                molecular_weight(
-                                    seq,
-                                    seq_type,
-                                    double_stranded,
-                                    circular,
-                                    monoisotopic,
-                                )
-                            )
-                        except ValueError:
-                            want.append(None)
-                    got = col(
-                        seqs,
-                        s().seq.molecular_weight(
-                            seq_type, double_stranded, circular, monoisotopic
-                        ),
-                    ).to_list()
-                    for seq, g, w in zip(seqs, got, want):
-                        assert (g is None) == (w is None), (seq_type, seq)
-                        if w is not None:
-                            assert g == pytest.approx(w, rel=1e-12), (seq_type, seq)
-                    rejected += want.count(None)
-    assert rejected > 20
+    alphabet = {"DNA": "ACGT", "RNA": "ACGU", "protein": "ACDEFGHIKLMNPQRSTVWY"}[
+        seq_type
+    ]
+    seqs = [
+        "".join(rng.choice(alphabet) for _ in range(rng.choice([0, 1, 9, 200])))
+        for _ in range(30)
+    ]
+    # Pass original text to the oracle so Biopython itself decides which
+    # whitespace, case expansions, and ambiguous residues it accepts.
+    seqs += [
+        None,
+        "",
+        alphabet.lower(),
+        "N",
+        "B",
+        "MOUK",
+        "ACGT",
+        "ACGU",
+        "M\ufb01K",
+        "MFIK",
+        "m\ufb03k",
+        "MßK",
+        "MıK",
+        "M\u00a0ﬁK",
+        "MŁK",
+        "Aé",
+        "A\u0301",
+        "A\u200bC",
+        "🧬",
+        " \u2003\n",
+    ]
+    whitespace = " \t\n\v\x1c\x85\xa0\u2003\u2028\u3000"
+    seqs += [alphabet[0] + space + alphabet[1:] for space in whitespace]
+
+    options = (seq_type, double_stranded, circular, monoisotopic)
+    expected = []
+    for seq in seqs:
+        if seq is None:
+            expected.append(None)
+            continue
+        try:
+            expected.append(molecular_weight(seq, *options))
+        except ValueError:
+            expected.append(None)
+
+    df = pl.DataFrame({"s": seqs})
+    expr = df.select(s().seq.molecular_weight(*options)).to_series()
+    sql = oracle_sql(
+        df,
+        f"seq_molecular_weight(s, '{seq_type}', {double_stranded}, "
+        f"{circular}, {monoisotopic})",
+    ).to_series()
+    for result in (expr, sql):
+        assert result.dtype == pl.Float64
+        for seq, actual, mass in zip(seqs, result, expected, strict=True):
+            if mass is None:
+                assert actual is None, repr(seq)
+            else:
+                assert actual == pytest.approx(mass, rel=1e-12), repr(seq)
 
 
 def test_molecular_weight_argument_validation():
@@ -806,7 +898,10 @@ def test_molecular_weight_argument_validation():
 
 def test_hash_values_are_stable():
     # XXH3-64, seed 0 (python-xxhash 4.1.0). These values must never change.
-    out = col(["", "A", "ACGT", "acgt", "TTAGGCCAT", "ATGGCCTAA", None], s().seq.hash())
+    out = col(
+        ["", "A", "ACGT", "acgt", "TTAGGCCAT", "ATGGCCTAA", "AUG", "aug", None],
+        s().seq.hash(),
+    )
     assert out.dtype == pl.UInt64
     assert out.to_list() == [
         3244421341483603138,
@@ -815,25 +910,42 @@ def test_hash_values_are_stable():
         251730389294227419,
         17056848131934351943,
         2721565146873327973,
+        9930215742875117489,
+        11583520023965318120,
         None,
     ]
 
 
 def test_canonical_hash_ignores_strand():
+    from Bio.Seq import Seq
+
     rng = random.Random(23)
-    seqs = ["".join(rng.choice("ACGTN") for _ in range(50)) for _ in range(50)]
-    df = pl.DataFrame({"s": seqs, "rc": [revcomp(x) for x in seqs]})
-    out = df.select(
-        a=s().seq.hash(canonical=True),
-        b=pl.col("rc").seq.hash(canonical=True),
-        plain_a=s().seq.hash(),
-        plain_b=pl.col("rc").seq.hash(),
+    seqs = [None, "", "AUG", "CAT", "ATG", "aug", "aUg", "TTAGGCCAT", "au-Ry.N"]
+    seqs += [
+        "".join(rng.choices(IUPAC + IUPAC.lower() + "Uu", k=50)) for _ in range(50)
+    ]
+    df = pl.DataFrame(
+        {
+            "s": seqs,
+            "dna": [None if x is None else str(Seq(x).back_transcribe()) for x in seqs],
+            "rc": [
+                None if x is None else str(Seq(x).reverse_complement()) for x in seqs
+            ],
+        }
     )
-    assert out["a"].to_list() == out["b"].to_list()
-    assert (
-        out["a"].to_list()
-        == out.select(pl.min_horizontal("plain_a", "plain_b")).to_series().to_list()
+    # Biopython supplies both DNA strands. The raw XXH3 hash is independently
+    # pinned to reference values in test_hash_values_are_stable.
+    expected = df.select(
+        pl.min_horizontal(pl.col("dna").seq.hash(), pl.col("rc").seq.hash())
+    ).to_series()
+    expr = df.select(
+        s().seq.hash(canonical=True), pl.col("rc").seq.hash(canonical=True)
     )
+    sql = oracle_sql(df, "seq_hash(s, true), seq_hash(rc, true)")
+    for result in (expr, sql):
+        for strand in result:
+            assert strand.dtype == pl.UInt64
+            assert strand.to_list() == expected.to_list()
 
 
 def test_hash_deduplicates_like_rmdup():

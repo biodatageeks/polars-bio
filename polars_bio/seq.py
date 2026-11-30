@@ -472,8 +472,10 @@ class SequenceExpr:
     ) -> pl.Expr:
         """Molecular weight, as Biopython's ``Bio.SeqUtils.molecular_weight``.
 
-        Null for a sequence Biopython rejects (an ambiguous or unknown
-        letter, such as ``N``). An empty sequence gives one water.
+        Whitespace is removed and Unicode letters are uppercased before
+        lookup, so the protein sequences ``MﬁK`` and ``MFIK`` have equal mass.
+        An unknown residue gives null. An empty, linear single strand gives
+        the mass of one water molecule.
         """
         seq_type = _choice("seq_type", seq_type, _SEQ_TYPES)
         if _flag("double_stranded", double_stranded) and seq_type == "protein":
@@ -490,9 +492,9 @@ class SequenceExpr:
     def hash(self, canonical: bool = False) -> pl.Expr:
         """Stable 64-bit hash (XXH3-64, seed 0) of the sequence bytes, as UInt64.
 
-        With ``canonical``, the smaller of the hashes of the sequence and of
-        its reverse complement, so both strands hash equally (``seqkit rmdup
-        -s``). Case is not folded. The values never change between releases.
+        Canonical mode treats U/u as T/t and returns the smaller hash of
+        the two DNA strands. Both modes preserve case, and hash values are
+        stable across releases.
         With 64 bits, ``n`` distinct sequences collide with probability
         about ``n² / 2^65``.
         """
