@@ -17,7 +17,9 @@ jobs:
     # cannot authenticate (CLAUDE_CODE_OAUTH_TOKEN is empty and `id-token` cannot
     # be elevated). Fork PRs are instead reviewed on demand via `claude.yml`
     # by commenting `@claude review this PR`.
-    if: github.event.pull_request.head.repo.full_name == github.repository
+    #
+    # The bug-fix pipeline (a bot, branch bugfix/*) reviews its own pull requests.
+    if: github.event.pull_request.head.repo.full_name == github.repository && !(github.event.pull_request.user.type == 'Bot' && startsWith(github.head_ref, 'bugfix/'))
 
     runs-on: ubuntu-latest
     permissions:
@@ -31,6 +33,7 @@ jobs:
         uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
         with:
           fetch-depth: 1
+          persist-credentials: false
 
       - name: Run Claude Code Review
         id: claude-review

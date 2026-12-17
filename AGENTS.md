@@ -16,3 +16,14 @@ Use `@/openspec/AGENTS.md` to learn:
 Keep this managed block so 'openspec update' can refresh the instructions.
 
 <!-- OPENSPEC:END -->
+
+## Code review
+
+Report defects that change what a user gets:
+- wrong results, panics, data loss, races, and documented behaviour that is broken;
+- coordinates that do not follow the documented convention: 1-based closed by default, 0-based half-open with `use_zero_based=True` ("Coordinate systems support" in `docs/features/reading.md`);
+- file formats that are read or written against their standard. Quote the passage of the standard.
+
+When a reader, writer or range operation has a defect, check its siblings (other formats, `scan_*` and `read_*`, SQL) for the same one.
+
+Say for each finding which input triggers it and what comes out wrong. Do not report style, naming or formatting.
