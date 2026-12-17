@@ -21,8 +21,9 @@ Keep this managed block so 'openspec update' can refresh the instructions.
 
 Report defects that change what a user gets:
 - wrong results, panics, data loss, races, and documented behaviour that is broken;
-- coordinates that do not follow the documented convention: 1-based closed by default, 0-based half-open with `use_zero_based=True` ("Coordinate systems support" in `docs/features/reading.md`);
-- file formats that are read or written against their standard. Quote the passage of the standard.
+- coordinates that do not follow the documented convention: 1-based closed by default, 0-based half-open with `use_zero_based=True`. Exception: a VCF/BCF path given directly to a range operation is read 0-based by default ("Coordinate systems support" in `docs/features/reading.md`);
+- file formats that are read or written against their standard. Quote the passage of the standard;
+- security problems: unsound `unsafe` code or Python/Arrow memory used after it is freed, unbounded memory use from a crafted file, input that ends up in generated SQL, credentials of object stores in logs or errors.
 
 When a reader, writer or range operation has a defect, check its siblings (other formats, `scan_*` and `read_*`, SQL) for the same one.
 
