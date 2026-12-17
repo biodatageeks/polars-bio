@@ -1,4 +1,5 @@
 import polars as pl
+import pytest
 
 import polars_bio as pb
 from tests._expected import DATA_DIR
@@ -82,3 +83,59 @@ def test_gff_attr_fields_multiple_attributes():
         assert attr in eager_sorted.columns
         assert lazy_sorted[attr].dtype == pl.String
         assert eager_sorted[attr].dtype == pl.String
+
+
+@pytest.mark.parametrize("columns", [["attributes"], ["ID"]])
+@pytest.mark.parametrize("predicate_pushdown", [True, False])
+def test_gff_second_projection_preserves_filter(columns, predicate_pushdown):
+    path = f"{DATA_DIR}/io/gff/gencode.v38.annotation.gff3"
+    filtered = (
+        pb.scan_gff(path, predicate_pushdown=predicate_pushdown)
+        .filter(pl.col("type") == "gene")
+        .select(columns)
+    )
+
+    expected = filtered.collect()
+    assert expected.height == 1
+    pl.testing.assert_frame_equal(filtered.select(columns).collect(), expected)
+
+
+def test_gff_second_projection_preserves_computed_id():
+    path = f"{DATA_DIR}/io/gff/gencode.v38.annotation.gff3"
+    genes = (
+        pb.scan_gff(path)
+        .select(pl.col("ID").str.to_lowercase().alias("ID"))
+        .filter(pl.col("ID").str.starts_with("ensg"))
+        .select("ID")
+        .collect()
+    )
+    assert genes["ID"].to_list() == ["ensg00000223972.5"]
+
+
+def test_gff_filter_after_projection_reaches_datafusion(monkeypatch):
+    import polars_bio.pushdown as pushdown
+
+    pushed_plans = []
+    apply_predicate_pushdown = pushdown.apply_predicate_pushdown
+
+    def spy(query_df, predicate, *args, **kwargs):
+        query_df, needs_client = apply_predicate_pushdown(
+            query_df, predicate, *args, **kwargs
+        )
+        pushed_plans.append(query_df.optimized_logical_plan().display_indent())
+        return query_df, needs_client
+
+    monkeypatch.setattr(pushdown, "apply_predicate_pushdown", spy)
+    ids = (
+        pb.scan_gff(f"{DATA_DIR}/io/gff/multi_chrom.gff3.gz")
+        .select(["chrom", "ID"])
+        .filter(pl.col("chrom") == "chr1")
+        .select("ID")
+        .collect()
+    )
+
+    assert ids.height == 90
+    # The indexed GFF provider must receive the chrom filter, not only Polars.
+    assert len(pushed_plans) == 1
+    scan = next(line for line in pushed_plans[0].splitlines() if "TableScan" in line)
+    assert "filters=[" in scan and 'chrom = Utf8("chr1")' in scan
