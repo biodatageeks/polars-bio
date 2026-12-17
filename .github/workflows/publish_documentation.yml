@@ -10,6 +10,9 @@ jobs:
       JUPYTER_PLATFORM_DIRS: 1
     name: Deploy docs
     runs-on: ubuntu-latest
+    permissions:
+      # Used to push the site to gh-pages
+      contents: write
     steps:
       - name: Checkout main
         uses: actions/checkout@v5

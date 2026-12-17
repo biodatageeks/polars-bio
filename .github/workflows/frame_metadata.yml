@@ -32,6 +32,8 @@ jobs:
         polars: ['polars==1.40.0', 'polars>=1.40.0,<2', 'polars==2.0.0', 'polars>=2.1,<2.2']
     steps:
       - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
       - uses: astral-sh/setup-uv@v8.1.0
         with:
           python-version: ${{ matrix.python }}
