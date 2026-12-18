@@ -696,7 +696,7 @@ dependencies = [
  "enum-map",
  "fxhash",
  "getset",
- "itertools 0.14.0",
+ "itertools 0.10.5",
  "itertools-num",
  "multimap",
  "ndarray 0.16.1",
@@ -1843,8 +1843,8 @@ dependencies = [
 
 [[package]]
 name = "datafusion-bio-function-fastqc"
-version = "0.26.0"
-source = "git+https://github.com/biodatageeks/datafusion-bio-functions.git?tag=v0.27.0#61625ae71585f115594efc6af90b9439443b5829"
+version = "0.26.2"
+source = "git+https://github.com/biodatageeks/datafusion-bio-functions.git?rev=e50110831afda3b309fc00f433c108793d0610af#e50110831afda3b309fc00f433c108793d0610af"
 dependencies = [
  "datafusion",
  "futures",
@@ -1853,8 +1853,8 @@ dependencies = [
 
 [[package]]
 name = "datafusion-bio-function-pileup"
-version = "0.27.0"
-source = "git+https://github.com/biodatageeks/datafusion-bio-functions.git?tag=v0.27.0#61625ae71585f115594efc6af90b9439443b5829"
+version = "0.27.2"
+source = "git+https://github.com/biodatageeks/datafusion-bio-functions.git?rev=e50110831afda3b309fc00f433c108793d0610af#e50110831afda3b309fc00f433c108793d0610af"
 dependencies = [
  "async-trait",
  "datafusion",
@@ -1867,8 +1867,8 @@ dependencies = [
 
 [[package]]
 name = "datafusion-bio-function-ranges"
-version = "0.27.0"
-source = "git+https://github.com/biodatageeks/datafusion-bio-functions.git?tag=v0.27.0#61625ae71585f115594efc6af90b9439443b5829"
+version = "0.27.2"
+source = "git+https://github.com/biodatageeks/datafusion-bio-functions.git?rev=e50110831afda3b309fc00f433c108793d0610af#e50110831afda3b309fc00f433c108793d0610af"
 dependencies = [
  "ahash",
  "async-trait",
@@ -1885,10 +1885,11 @@ dependencies = [
 
 [[package]]
 name = "datafusion-bio-function-seq"
-version = "0.27.0"
-source = "git+https://github.com/biodatageeks/datafusion-bio-functions.git?tag=v0.27.0#61625ae71585f115594efc6af90b9439443b5829"
+version = "0.27.2"
+source = "git+https://github.com/biodatageeks/datafusion-bio-functions.git?rev=e50110831afda3b309fc00f433c108793d0610af#e50110831afda3b309fc00f433c108793d0610af"
 dependencies = [
  "datafusion",
+ "twox-hash",
 ]
 
 [[package]]
@@ -5855,7 +5856,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b570b25f7617e43d59005d0990ccb79e950a423952cea19671b7a876da390adf"
 dependencies = [
  "anyhow",
- "itertools 0.14.0",
+ "itertools 0.10.5",
  "proc-macro2 1.0.106",
  "quote 1.0.46",
  "syn 2.0.118",
@@ -7255,8 +7256,8 @@ checksum = "13c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292"
 
 [[package]]
 name = "superintervals"
-version = "0.29.0"
-source = "git+https://github.com/biodatageeks/datafusion-bio-functions.git?tag=v0.27.0#61625ae71585f115594efc6af90b9439443b5829"
+version = "0.29.2"
+source = "git+https://github.com/biodatageeks/datafusion-bio-functions.git?rev=e50110831afda3b309fc00f433c108793d0610af#e50110831afda3b309fc00f433c108793d0610af"
 dependencies = [
  "aligned-vec",
  "serde",
@@ -7979,7 +7980,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.48.0",
 ]
 
 [[package]]
