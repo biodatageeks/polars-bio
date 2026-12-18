@@ -56,6 +56,7 @@ use crate::option::{
 use crate::scan::{
     maybe_register_table, register_frame, register_frame_from_arrow_stream,
     register_frame_from_arrow_stream_single_partition, register_frame_from_batches, register_table,
+    table_name_lock,
 };
 
 const LEFT_TABLE: &str = "s1";
@@ -307,6 +308,8 @@ fn py_register_table(
                     .replace("-", "_")
             },
         };
+        let lock = table_name_lock(&table_name);
+        let _guard = lock.lock().unwrap_or_else(|e| e.into_inner());
         rt.block_on(register_table(
             ctx,
             &path,
@@ -539,6 +542,8 @@ fn py_get_table_schema(
         let ctx = &py_ctx.ctx;
 
         // Get table from context
+        let lock = table_name_lock(&table_name);
+        let _guard = lock.lock().unwrap_or_else(|e| e.into_inner());
         let table = rt.block_on(ctx.table(&table_name)).map_err(|e| {
             PyValueError::new_err(format!("Failed to get table '{}': {}", table_name, e))
         })?;

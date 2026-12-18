@@ -1,5 +1,6 @@
+use std::collections::HashMap;
 use std::pin::Pin;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::task::{Context, Poll};
 use std::thread;
 
@@ -603,6 +604,19 @@ fn native_bigbed_schema_mode(mode: &str) -> datafusion::common::Result<NativeBig
             "Unsupported BigBed schema mode '{mode}'. Expected 'auto' or 'rest'."
         ))),
     }
+}
+
+static TABLE_NAME_LOCKS: LazyLock<Mutex<HashMap<String, Arc<Mutex<()>>>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
+/// Lock to hold while a table is replaced under `table_name` and looked up.
+///
+/// `register_table` deregisters and registers in two steps, so threads that
+/// register the same name at once (e.g. `scan_vcf` of one file) would otherwise
+/// see each other's half-done replacement: "already exists" or "No table named".
+pub(crate) fn table_name_lock(table_name: &str) -> Arc<Mutex<()>> {
+    let mut locks = TABLE_NAME_LOCKS.lock().unwrap_or_else(|e| e.into_inner());
+    locks.entry(table_name.to_string()).or_default().clone()
 }
 
 pub(crate) async fn register_table(
