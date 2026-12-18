@@ -56,11 +56,7 @@ def test_dense_one_based_keeps_block_at_contig_end(tmp_path):
     assert _rows(pb.depth(str(bam)).collect()) == EXPECTED
     assert _rows(pb.depth(str(bam), binary_cigar=False).collect()) == EXPECTED
     assert _rows(pb.depth(str(bam), dense_mode="disable").collect()) == EXPECTED
-
-
-def test_per_base_one_based_stops_at_contig_end(tmp_path):
-    bam = tmp_path / "ends.bam"
-    _write_bam(bam)
+    # The larger dense array must not add a position past the contig's end.
     df = pb.depth(str(bam), per_base=True).collect()
     summary = (
         df.group_by("contig")
