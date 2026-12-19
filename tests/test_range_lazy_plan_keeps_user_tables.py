@@ -68,7 +68,7 @@ def _run_child():
     proc = subprocess.run(
         [sys.executable, "-c", CHILD], capture_output=True, text=True, timeout=600
     )
-    lines = [l for l in proc.stdout.splitlines() if l.startswith("RESULT ")]
+    lines = [line for line in proc.stdout.splitlines() if line.startswith("RESULT ")]
     assert lines, (
         f"child exited with {proc.returncode} without a result:\n"
         f"{proc.stdout[-2000:]}\n{proc.stderr[-2000:]}"
@@ -80,9 +80,11 @@ def test_lazy_range_operation_keeps_user_tables():
     res = _run_child()
     assert res["errors"] == []
     assert res["frame"] == [["chr1", 10, 50, "chr1", 40, 60]]
-    assert res["pairs"] == [
-        [[["chr1", 10, 50, "chr1", 40, 60]], [["chr1", 40, 60, "chr1", 10, 50]]]
-    ] * 10
+    assert (
+        res["pairs"]
+        == [[[["chr1", 10, 50, "chr1", 40, 60]], [["chr1", 40, 60, "chr1", 10, 50]]]]
+        * 10
+    )
     # The user's tables still hold their own rows.
     assert res["user"] == {
         "s1_0": [["chr2", 1, 5]],

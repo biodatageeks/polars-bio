@@ -65,7 +65,7 @@ def _run_child():
     proc = subprocess.run(
         [sys.executable, "-c", CHILD], capture_output=True, text=True, timeout=600
     )
-    lines = [l for l in proc.stdout.splitlines() if l.startswith("RESULT ")]
+    lines = [line for line in proc.stdout.splitlines() if line.startswith("RESULT ")]
     assert lines, (
         f"child exited with {proc.returncode} without a result:\n"
         f"{proc.stdout[-2000:]}\n{proc.stderr[-2000:]}"
