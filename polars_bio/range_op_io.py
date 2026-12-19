@@ -1,3 +1,4 @@
+import itertools
 import logging
 from typing import Callable, Iterator, Union
 
@@ -23,6 +24,9 @@ from ._path_utils import path_format_suffix
 from ._progress import row_progress_bar
 
 logger = logging.getLogger(__name__)
+
+# Numbers the input tables of each execution of a lazy range operation.
+_RANGE_TABLE_COUNTER = itertools.count()
 
 try:
     import pandas as pd
@@ -76,6 +80,30 @@ def range_lazy_scan(
         _n_rows: Union[int, None],
         _batch_size: Union[int, None],
     ) -> Iterator[pl.DataFrame]:
+        # The range providers resolve their input tables by name only when the
+        # plan is executed. Polars may run several of these sources at once
+        # (`pl.collect_all`, joins), so each execution registers its inputs
+        # under names of its own, and drops them under the GIL once it is done.
+        n = next(_RANGE_TABLE_COUNTER)
+        table_names = (f"s1_{n}", f"s2_{n}")
+        try:
+            yield from _run_range_source(
+                with_columns, predicate, _n_rows, _batch_size, table_names
+            )
+        finally:
+            for name in table_names:
+                try:
+                    ctx.deregister_table(name)
+                except Exception:
+                    pass
+
+    def _run_range_source(
+        with_columns: Union[pl.Expr, None],
+        predicate: Union[pl.Expr, None],
+        _n_rows: Union[int, None],
+        _batch_size: Union[int, None],
+        table_names: tuple[str, str],
+    ) -> Iterator[pl.DataFrame]:
         # Extract projected columns if projection pushdown is enabled
         projected_columns = None
         if projection_pushdown and with_columns is not None:
@@ -113,6 +141,7 @@ def range_lazy_scan(
                 read_options1,
                 read_options2,
                 _n_rows,
+                table_names,
             )
         elif use_lazy_sources:
             assert lazy_sources is not None
@@ -128,6 +157,7 @@ def range_lazy_scan(
                 right_schema,
                 modified_range_options,
                 _n_rows,
+                table_names,
             )
         else:
             if reader_factory1 is None or reader_factory2 is None:
@@ -143,6 +173,7 @@ def range_lazy_scan(
                 reader2,
                 modified_range_options,
                 _n_rows,
+                table_names,
             )
 
         # Apply DataFusion-level projection if enabled
