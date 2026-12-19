@@ -99,10 +99,7 @@ fn seq_translate(inputs: &[Series], kwargs: TranslateKwargs) -> PolarsResult<Ser
     let mut translator =
         Translator::new(kwargs.frame, kwargs.table, kwargs.to_stop).map_err(compute_err)?;
     let out = ca.try_apply_into_string_amortized(|s, buf| {
-        append_kernel_output(buf, |out| {
-            translator.translate_into(s.as_bytes(), out);
-            Ok(())
-        })
+        append_kernel_output(buf, |out| translator.translate_into(s.as_bytes(), out))
     })?;
     Ok(out.into_series())
 }
