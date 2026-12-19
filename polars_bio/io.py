@@ -1,5 +1,6 @@
 import json
 import logging
+import threading
 import weakref as _weakref
 from contextlib import contextmanager
 from typing import Any, Dict, Iterator, NamedTuple, Optional, Sequence, Union
@@ -5318,6 +5319,12 @@ def _format_to_string(input_format: InputFormat) -> str:
         return "unknown"
 
 
+# The table named after the file is replaced by a deregister and a register,
+# so concurrent scans of one file must not interleave these steps or the
+# schema lookup that follows them.
+_stem_table_lock = threading.Lock()
+
+
 @contextmanager
 def _registered_table_lease(context, path, name, input_format, read_options):
     """Keep a private table registered only while acquiring its query plan."""
@@ -5352,8 +5359,9 @@ def _read_file(
             # Get schema WITHOUT materializing data - critical for large files!
             schema = py_get_table_schema(ctx, table.name)
     else:
-        table = py_register_table(ctx, path, None, input_format, read_options)
-        schema = py_get_table_schema(ctx, table.name)
+        with _stem_table_lock:
+            table = py_register_table(ctx, path, None, input_format, read_options)
+            schema = py_get_table_schema(ctx, table.name)
 
     # Extract ALL metadata from schema (works for all formats!)
     from polars_bio.metadata_extractors import extract_all_schema_metadata

@@ -1,6 +1,5 @@
-use std::collections::HashMap;
 use std::pin::Pin;
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll};
 use std::thread;
 
@@ -606,19 +605,6 @@ fn native_bigbed_schema_mode(mode: &str) -> datafusion::common::Result<NativeBig
     }
 }
 
-static TABLE_NAME_LOCKS: LazyLock<Mutex<HashMap<String, Arc<Mutex<()>>>>> =
-    LazyLock::new(|| Mutex::new(HashMap::new()));
-
-/// Lock to hold while a table is replaced under `table_name` and looked up.
-///
-/// `register_table` deregisters and registers in two steps, so threads that
-/// register the same name at once (e.g. `scan_vcf` of one file) would otherwise
-/// see each other's half-done replacement: "already exists" or "No table named".
-pub(crate) fn table_name_lock(table_name: &str) -> Arc<Mutex<()>> {
-    let mut locks = TABLE_NAME_LOCKS.lock().unwrap_or_else(|e| e.into_inner());
-    locks.entry(table_name.to_string()).or_default().clone()
-}
-
 pub(crate) async fn register_table(
     ctx: &SessionContext,
     path: &str,
@@ -630,7 +616,7 @@ pub(crate) async fn register_table(
     // kept aside and put back if it does. Without this, a failed replacement
     // would leave the caller with no table at all.
     let previous = ctx.table_provider(table_name).await.ok();
-    ctx.deregister_table(table_name).unwrap();
+    ctx.deregister_table(table_name)?;
     let outcome = register_table_provider(ctx, path, table_name, format, read_options).await;
     if outcome.is_err() {
         if let Some(previous) = previous {
@@ -674,8 +660,7 @@ async fn register_table_provider(
                 fastq_read_options.object_storage_options.clone(),
             )
             .unwrap();
-            ctx.register_table(table_name, Arc::new(table_provider))
-                .expect("Failed to register FASTQ table");
+            ctx.register_table(table_name, Arc::new(table_provider))?;
         },
         InputFormat::Vcf => {
             let vcf_read_options = match &read_options {
@@ -726,8 +711,7 @@ async fn register_table_provider(
             } else {
                 table_provider
             };
-            ctx.register_table(table_name, Arc::new(table_provider))
-                .expect("Failed to register VCF table");
+            ctx.register_table(table_name, Arc::new(table_provider))?;
         },
         InputFormat::VcfZarr => {
             let vcf_zarr_read_options = match &read_options {
@@ -772,8 +756,7 @@ async fn register_table_provider(
                 gff_read_options.zero_based,
             )
             .unwrap();
-            ctx.register_table(table_name, Arc::new(table_provider))
-                .expect("Failed to register GFF table");
+            ctx.register_table(table_name, Arc::new(table_provider))?;
         },
         InputFormat::Bam | InputFormat::Sam => {
             let bam_read_options = match &read_options {
@@ -799,8 +782,7 @@ async fn register_table_provider(
             )
             .await
             .unwrap();
-            ctx.register_table(table_name, Arc::new(table_provider))
-                .expect("Failed to register BAM/SAM table");
+            ctx.register_table(table_name, Arc::new(table_provider))?;
         },
         InputFormat::Bed => {
             let bed_read_options = match &read_options {
@@ -821,8 +803,7 @@ async fn register_table_provider(
                 bed_read_options.zero_based,
             )
             .unwrap();
-            ctx.register_table(table_name, Arc::new(table_provider))
-                .expect("Failed to register BED table");
+            ctx.register_table(table_name, Arc::new(table_provider))?;
         },
         InputFormat::BigWig => {
             let bigwig_read_options = match &read_options {
@@ -899,8 +880,7 @@ async fn register_table_provider(
                 fasta_read_options.object_storage_options.clone(),
             )
             .unwrap();
-            ctx.register_table(table_name, Arc::new(table_provider))
-                .expect("Failed to register FASTA table");
+            ctx.register_table(table_name, Arc::new(table_provider))?;
         },
         InputFormat::A2m | InputFormat::A3m => {
             let msa_read_options = read_options
@@ -965,8 +945,7 @@ async fn register_table_provider(
             )
             .await
             .expect("Failed to create CRAM table provider. Check that the file exists and requested tags are valid.");
-            ctx.register_table(table_name, Arc::new(table_provider))
-                .expect("Failed to register CRAM table");
+            ctx.register_table(table_name, Arc::new(table_provider))?;
         },
         InputFormat::Pairs => {
             let pairs_read_options = match &read_options {
@@ -986,8 +965,7 @@ async fn register_table_provider(
                 pairs_read_options.zero_based,
             )
             .unwrap();
-            ctx.register_table(table_name, Arc::new(table_provider))
-                .expect("Failed to register PAIRS table");
+            ctx.register_table(table_name, Arc::new(table_provider))?;
         },
         InputFormat::Bgen => {
             let bgen_read_options = match &read_options {
@@ -1061,8 +1039,7 @@ async fn register_table_provider(
                 gtf_read_options.zero_based,
             )
             .unwrap();
-            ctx.register_table(table_name, Arc::new(table_provider))
-                .expect("Failed to register GTF table");
+            ctx.register_table(table_name, Arc::new(table_provider))?;
         },
     };
     Ok(())
