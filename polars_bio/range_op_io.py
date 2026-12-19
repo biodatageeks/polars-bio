@@ -28,6 +28,25 @@ logger = logging.getLogger(__name__)
 # Numbers the input tables of each execution of a lazy range operation.
 _RANGE_TABLE_COUNTER = itertools.count()
 
+
+def _table_exists(ctx: BioSessionContext, name: str) -> bool:
+    try:
+        ctx.table(name)
+    except KeyError:
+        return False
+    return True
+
+
+def _unused_range_table_names(ctx: BioSessionContext) -> tuple[str, str]:
+    # Skip names that the user registered in the shared session: the cleanup
+    # after the execution would otherwise drop the user's table.
+    while True:
+        n = next(_RANGE_TABLE_COUNTER)
+        table_names = (f"s1_{n}", f"s2_{n}")
+        if not any(_table_exists(ctx, name) for name in table_names):
+            return table_names
+
+
 try:
     import pandas as pd
 except ImportError:
@@ -84,8 +103,7 @@ def range_lazy_scan(
         # plan is executed. Polars may run several of these sources at once
         # (`pl.collect_all`, joins), so each execution registers its inputs
         # under names of its own, and drops them under the GIL once it is done.
-        n = next(_RANGE_TABLE_COUNTER)
-        table_names = (f"s1_{n}", f"s2_{n}")
+        table_names = _unused_range_table_names(ctx)
         try:
             yield from _run_range_source(
                 with_columns, predicate, _n_rows, _batch_size, table_names
