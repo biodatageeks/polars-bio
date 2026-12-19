@@ -9,14 +9,10 @@ on:
       - '*'
   pull_request:
     types: [opened, edited, ready_for_review, synchronize]
-    paths-ignore:
-      - 'docs/**'
-      - 'benchmark/**'
-      - 'mkdocs.yml'
-      - 'README.md'
     branches:
       - main
       - master
+  merge_group:
   workflow_dispatch:
     inputs:
       lto:
@@ -54,8 +50,41 @@ env:
 # Short run: drafts that the App of the bug-fix pipeline opens from bugfix/* run
 # only rust_tests and linux_tests. `ready_for_review` starts the full run. Other
 # drafts, pushes, tags, the schedule and manual runs are always full.
+# The merge queue runs the same two jobs. A pull request that changes only
+# documentation runs none, see `changes`.
 jobs:
+  # This filter is a job and not `paths-ignore` on the trigger, because the
+  # required check `ci-ok` must report for every pull request. Only the answer
+  # "false" skips jobs: for other events there is no answer and everything runs.
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      code: ${{ steps.diff.outputs.code }}
+    steps:
+      - uses: actions/checkout@v5
+        if: github.event_name == 'pull_request'
+        with:
+          # The merge commit of the pull request and its parents.
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Look for changes outside the documentation
+        id: diff
+        if: github.event_name == 'pull_request'
+        run: |
+          # If git fails, the jobs run.
+          if git diff --quiet --no-renames HEAD^1 HEAD -- . \
+            ':(exclude,glob)docs/**' \
+            ':(exclude,glob)benchmark/**' \
+            ':(exclude,glob)mkdocs.yml' \
+            ':(exclude,glob)README.md'; then
+            echo "code=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "code=true" >> "$GITHUB_OUTPUT"
+          fi
+
   rust_tests:
+    needs: changes
+    if: ${{ needs.changes.outputs.code != 'false' }}
     runs-on: ubuntu-latest
     env:
       SCCACHE_GHA_ENABLED: "true"
@@ -76,6 +105,8 @@ jobs:
         run: cargo test --lib
 
   linux_tests:
+    needs: changes
+    if: ${{ needs.changes.outputs.code != 'false' }}
     runs-on: ubuntu-latest
     strategy:
       matrix:
@@ -106,7 +137,8 @@ jobs:
   # polars-bio supports polars 1.x, 2.0.x and 2.1.x; uv.lock resolves 2.1.
   # Run the suite once more on the newest polars 1.x.
   linux_tests_polars1:
-    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.draft && github.event.pull_request.user.login == 'biodatageeks-bug-pipeline[bot]' && startsWith(github.head_ref, 'bugfix/')) }}
+    needs: changes
+    if: ${{ github.event_name != 'merge_group' && needs.changes.outputs.code != 'false' && !(github.event_name == 'pull_request' && github.event.pull_request.draft && github.event.pull_request.user.login == 'biodatageeks-bug-pipeline[bot]' && startsWith(github.head_ref, 'bugfix/')) }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -134,7 +166,8 @@ jobs:
   # 1.40.0, the newest 1.x, 2.0.0 and the newest 2.1.x. One build, then
   # reinstall polars before each run.
   seq_plugin_polars_matrix:
-    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.draft && github.event.pull_request.user.login == 'biodatageeks-bug-pipeline[bot]' && startsWith(github.head_ref, 'bugfix/')) }}
+    needs: changes
+    if: ${{ github.event_name != 'merge_group' && needs.changes.outputs.code != 'false' && !(github.event_name == 'pull_request' && github.event.pull_request.draft && github.event.pull_request.user.login == 'biodatageeks-bug-pipeline[bot]' && startsWith(github.head_ref, 'bugfix/')) }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -166,7 +199,8 @@ jobs:
   # Linux arm64 on a native GitHub arm runner. One interpreter only: the wheel
   # is abi3, so arch-specific breakage is interpreter-independent.
   linux_arm64_tests:
-    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.draft && github.event.pull_request.user.login == 'biodatageeks-bug-pipeline[bot]' && startsWith(github.head_ref, 'bugfix/')) }}
+    needs: changes
+    if: ${{ github.event_name != 'merge_group' && needs.changes.outputs.code != 'false' && !(github.event_name == 'pull_request' && github.event.pull_request.draft && github.event.pull_request.user.login == 'biodatageeks-bug-pipeline[bot]' && startsWith(github.head_ref, 'bugfix/')) }}
     runs-on: ubuntu-24.04-arm
     strategy:
       matrix:
@@ -193,7 +227,8 @@ jobs:
       - run: make test
 
   linux:
-    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.draft && github.event.pull_request.user.login == 'biodatageeks-bug-pipeline[bot]' && startsWith(github.head_ref, 'bugfix/')) }}
+    needs: changes
+    if: ${{ github.event_name != 'merge_group' && needs.changes.outputs.code != 'false' && !(github.event_name == 'pull_request' && github.event.pull_request.draft && github.event.pull_request.user.login == 'biodatageeks-bug-pipeline[bot]' && startsWith(github.head_ref, 'bugfix/')) }}
     runs-on: ${{ matrix.target == 'aarch64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
     strategy:
       matrix:
@@ -247,7 +282,8 @@ jobs:
           name: wheels-manylinux-${{ matrix.target }}
           path: dist
   windows:
-    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.draft && github.event.pull_request.user.login == 'biodatageeks-bug-pipeline[bot]' && startsWith(github.head_ref, 'bugfix/')) }}
+    needs: changes
+    if: ${{ github.event_name != 'merge_group' && needs.changes.outputs.code != 'false' && !(github.event_name == 'pull_request' && github.event.pull_request.draft && github.event.pull_request.user.login == 'biodatageeks-bug-pipeline[bot]' && startsWith(github.head_ref, 'bugfix/')) }}
     runs-on: windows-latest
     strategy:
       matrix:
@@ -292,7 +328,8 @@ jobs:
           path: dist
 
   macos:
-    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.draft && github.event.pull_request.user.login == 'biodatageeks-bug-pipeline[bot]' && startsWith(github.head_ref, 'bugfix/')) }}
+    needs: changes
+    if: ${{ github.event_name != 'merge_group' && needs.changes.outputs.code != 'false' && !(github.event_name == 'pull_request' && github.event.pull_request.draft && github.event.pull_request.user.login == 'biodatageeks-bug-pipeline[bot]' && startsWith(github.head_ref, 'bugfix/')) }}
     runs-on: ${{ matrix.target == 'aarch64' && 'macos-latest' || 'macos-15-intel' }}
     strategy:
       matrix:
@@ -340,7 +377,8 @@ jobs:
           name: wheels-macos-${{ matrix.target }}
           path: dist
   sdist:
-    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.draft && github.event.pull_request.user.login == 'biodatageeks-bug-pipeline[bot]' && startsWith(github.head_ref, 'bugfix/')) }}
+    needs: changes
+    if: ${{ github.event_name != 'merge_group' && needs.changes.outputs.code != 'false' && !(github.event_name == 'pull_request' && github.event.pull_request.draft && github.event.pull_request.user.login == 'biodatageeks-bug-pipeline[bot]' && startsWith(github.head_ref, 'bugfix/')) }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -432,6 +470,22 @@ jobs:
           # The seq namespace is a Polars plugin: check the fat-LTO wheel
           # still exports its entry points.
           python -c "import polars as pl, polars_bio; assert pl.DataFrame({'s': ['ACGTN']}).select(pl.col('s').seq.revcomp()).item() == 'NACGT'; print('seq plugin ok')"
+
+  # The one check of this workflow that the merge queue requires. It always
+  # runs: GitHub counts a required check that was skipped as passed. A job that
+  # its condition skipped is fine. A job that was skipped because a job it needs
+  # failed is not, so every job except `release` is listed: the failed one counts.
+  ci-ok:
+    if: always()
+    needs: [changes, rust_tests, linux_tests, linux_tests_polars1, seq_plugin_polars_matrix, linux_arm64_tests, linux, windows, macos, sdist, linux-aarch64-lto, linux-aarch64-lto-test]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check that no job failed or was cancelled
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
+          jq -e '.changes.result == "success" and all(.[]; .result == "success" or .result == "skipped")' <<< "$NEEDS"
 
   release:
     name: Release
