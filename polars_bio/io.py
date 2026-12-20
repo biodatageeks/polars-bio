@@ -35,6 +35,7 @@ from polars_bio.polars_bio import (
     VcfWriteOptions,
     VcfZarrReadOptions,
     WriteOptions,
+    py_default_table_name,
     py_describe_bam,
     py_describe_cool,
     py_describe_cram,
@@ -5319,10 +5320,23 @@ def _format_to_string(input_format: InputFormat) -> str:
         return "unknown"
 
 
-# The table named after the file is replaced by a deregister and a register,
-# so concurrent scans of one file must not interleave these steps or the
-# schema lookup that follows them.
-_stem_table_lock = threading.Lock()
+# A table is replaced by a deregister and a register, so registrations under
+# one name must not interleave these steps or the schema lookup that follows
+# them. Other names do not wait.
+_table_name_locks: Dict[str, Any] = {}
+_table_name_locks_guard = threading.Lock()
+
+
+def _table_name_lock(path, name, input_format):
+    if name is None:
+        name = py_default_table_name(path, input_format)
+    with _table_name_locks_guard:
+        return _table_name_locks.setdefault(name, threading.Lock())
+
+
+def _register_named_table(context, path, name, input_format, read_options):
+    with _table_name_lock(path, name, input_format):
+        return py_register_table(context, path, name, input_format, read_options)
 
 
 @contextmanager
@@ -5359,7 +5373,7 @@ def _read_file(
             # Get schema WITHOUT materializing data - critical for large files!
             schema = py_get_table_schema(ctx, table.name)
     else:
-        with _stem_table_lock:
+        with _table_name_lock(path, None, input_format):
             table = py_register_table(ctx, path, None, input_format, read_options)
             schema = py_get_table_schema(ctx, table.name)
 

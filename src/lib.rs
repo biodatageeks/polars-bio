@@ -286,27 +286,7 @@ fn py_register_table(
         let rt = Runtime::new()?;
         let ctx = &py_ctx.ctx;
 
-        let table_name = match name {
-            Some(name) => name,
-            None if input_format == InputFormat::Cool => {
-                // Cooler URIs address a group inside the file
-                // (contacts.mcool::/resolutions/10000): derive the default
-                // table name from the file component, stripping the whole
-                // .mcool/.cool suffix so the name is SQL-usable (the generic
-                // path would yield "10000" or "contacts_m").
-                cooler_default_table_name(&path)
-            },
-            None => {
-                let path = path.to_lowercase();
-                let extension = format!(".{input_format}").to_lowercase();
-                path.rsplit('/')
-                    .next()
-                    .unwrap()
-                    .replace(&extension, "")
-                    .replace(".", "_")
-                    .replace("-", "_")
-            },
-        };
+        let table_name = name.unwrap_or_else(|| default_table_name(&path, &input_format));
         rt.block_on(register_table(
             ctx,
             &path,
@@ -336,6 +316,31 @@ fn py_register_table(
             },
         }
     })
+}
+
+/// The name under which `py_register_table` registers a path without a name.
+#[pyfunction]
+fn py_default_table_name(path: String, input_format: InputFormat) -> String {
+    default_table_name(&path, &input_format)
+}
+
+fn default_table_name(path: &str, input_format: &InputFormat) -> String {
+    if *input_format == InputFormat::Cool {
+        // Cooler URIs address a group inside the file
+        // (contacts.mcool::/resolutions/10000): derive the default
+        // table name from the file component, stripping the whole
+        // .mcool/.cool suffix so the name is SQL-usable (the generic
+        // path would yield "10000" or "contacts_m").
+        return cooler_default_table_name(path);
+    }
+    let path = path.to_lowercase();
+    let extension = format!(".{input_format}").to_lowercase();
+    path.rsplit('/')
+        .next()
+        .unwrap()
+        .replace(&extension, "")
+        .replace(".", "_")
+        .replace("-", "_")
 }
 
 fn cooler_default_table_name(path: &str) -> String {
@@ -1531,6 +1536,7 @@ fn polars_bio(_py: Python, m: &Bound<PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(range_operation_lazy, m)?)?;
     m.add_function(wrap_pyfunction!(range_operation_scan, m)?)?;
     m.add_function(wrap_pyfunction!(py_register_table, m)?)?;
+    m.add_function(wrap_pyfunction!(py_default_table_name, m)?)?;
     m.add_function(wrap_pyfunction!(py_debug_arrow_stream_partition_count, m)?)?;
     m.add_function(wrap_pyfunction!(py_read_table, m)?)?;
     m.add_class::<PyPgenMatrixReader>()?;
