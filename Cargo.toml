@@ -69,10 +69,10 @@ datafusion-bio-format-msa = { git = "https://github.com/biodatageeks/datafusion-
 datafusion-bio-format-structure = { git = "https://github.com/biodatageeks/datafusion-bio-formats.git", tag = "v1.17.2" }
 datafusion-bio-format-foldcomp = { git = "https://github.com/biodatageeks/datafusion-bio-formats.git", tag = "v1.17.2" }
 
-datafusion-bio-function-ranges = { git = "https://github.com/biodatageeks/datafusion-bio-functions.git", rev = "0ba3baba69242f04072d2f6e87eeae6c15f5995d" }
-datafusion-bio-function-pileup = { git = "https://github.com/biodatageeks/datafusion-bio-functions.git", rev = "0ba3baba69242f04072d2f6e87eeae6c15f5995d", default-features = false }
-datafusion-bio-function-fastqc = { git = "https://github.com/biodatageeks/datafusion-bio-functions.git", rev = "0ba3baba69242f04072d2f6e87eeae6c15f5995d" }
-datafusion-bio-function-seq = { git = "https://github.com/biodatageeks/datafusion-bio-functions.git", rev = "0ba3baba69242f04072d2f6e87eeae6c15f5995d" }
+datafusion-bio-function-ranges = { git = "https://github.com/biodatageeks/datafusion-bio-functions.git", rev = "20eae5e1e77ef83b998481eaaf7a17919857846d" }
+datafusion-bio-function-pileup = { git = "https://github.com/biodatageeks/datafusion-bio-functions.git", rev = "20eae5e1e77ef83b998481eaaf7a17919857846d", default-features = false }
+datafusion-bio-function-fastqc = { git = "https://github.com/biodatageeks/datafusion-bio-functions.git", rev = "20eae5e1e77ef83b998481eaaf7a17919857846d" }
+datafusion-bio-function-seq = { git = "https://github.com/biodatageeks/datafusion-bio-functions.git", rev = "20eae5e1e77ef83b998481eaaf7a17919857846d" }
 
 # Polars expression plugin for the `seq` namespace (src/seq_plugin.rs). pyo3-polars
 # must use the same pyo3 as datafusion-python (pyo3-ffi links "python", so a build
