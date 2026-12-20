@@ -21,6 +21,7 @@ from polars_bio.polars_bio import (
 from ._io_source import register_io_source
 from ._path_utils import path_format_suffix
 from ._progress import row_progress_bar
+from .io import _stem_table_lock
 
 logger = logging.getLogger(__name__)
 
@@ -362,8 +363,9 @@ def _get_schema(
     elif ext == ".csv":
         df = pl.read_csv(path)
     elif ext in {".vcf", ".bcf"}:
-        table = py_register_table(ctx, path, None, InputFormat.Vcf, read_options)
-        df: DataFrame = py_read_table(ctx, table.name)
+        with _stem_table_lock:
+            table = py_register_table(ctx, path, None, InputFormat.Vcf, read_options)
+            df: DataFrame = py_read_table(ctx, table.name)
         arrow_schema = df.schema()
         empty_table = pa.Table.from_arrays(
             [pa.array([], type=field.type) for field in arrow_schema],
