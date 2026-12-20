@@ -298,7 +298,9 @@ def range_operation(
         elif output_type == "datafusion.DataFrame":
             # The returned DataFrame resolves its input tables by name only
             # when it is executed, so it must not share `s1`/`s2` with later
-            # calls. The tables are file providers and stay registered.
+            # calls. The tables are file providers and stay registered for the
+            # life of the process: the DataFrame may be executed at any time,
+            # and it cannot hold a weak reference to tie their removal to.
             return range_operation_scan(
                 ctx,
                 df1,

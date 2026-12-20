@@ -180,7 +180,7 @@ class IntervalOperations:
             low_memory: If True, use low memory method for output generation. This caps the output batch size, trading some performance for significantly lower peak memory consumption. Recommended for operations that produce very large result sets.
             overlap_output: Output shape for overlap. "join" returns the current joined df1/df2 rows with suffixes. "left" returns only df1 rows that overlap at least one df2 row, preserving duplicate df1 rows and original column names.
             distinct_output: When overlap_output="left", True returns each overlapping df1 row once by row identity. False returns one df1 row per matching df2 row.
-            output_type: Type of the output. default is "polars.LazyFrame", "polars.DataFrame", or "pandas.DataFrame" or "datafusion.DataFrame" are also supported.
+            output_type: Type of the output. default is "polars.LazyFrame", "polars.DataFrame", or "pandas.DataFrame" or "datafusion.DataFrame" are also supported. With "datafusion.DataFrame" and file inputs, the two files stay registered in the shared session under names of their own (`s1_<n>`, `s2_<n>`) for the life of the process, because the returned DataFrame reads them by name when it is executed.
             read_options1: Additional options for reading the input files.
             read_options2: Additional options for reading the input files.
             projection_pushdown: Enable column projection pushdown to optimize query performance by only reading the necessary columns at the DataFusion level.
