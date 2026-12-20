@@ -63,9 +63,9 @@ const RIGHT_TABLE: &str = "s2";
 const DEFAULT_COLUMN_NAMES: [&str; 3] = ["contig", "start", "end"];
 
 /// Deregister the given range-operation input tables before they are
-/// registered again. The eager paths reuse the fixed `s1`/`s2`, so this drops
-/// whatever a previous call registered there. Lazy executions pass fresh
-/// names; `release_range_tables` takes their tables out when they end.
+/// registered again. A call without names reuses the fixed `s1`/`s2`, so this
+/// drops whatever a previous call registered there. Calls from Python pass
+/// fresh names; `release_range_tables` takes their tables out when they end.
 ///
 /// MUST be called while the GIL is held. The dropped tables may hold Arrow
 /// batches whose buffers are owned by Python (imported over the Arrow C Data
@@ -80,7 +80,7 @@ fn deregister_range_tables(py_ctx: &PyBioSessionContext, left_table: &str, right
     let _ = ctx.deregister_table(right_table);
 }
 
-/// Input tables of finished lazy range executions. They are taken out of the
+/// Input tables of finished range executions. They are taken out of the
 /// session as soon as the execution ends, so a table that the user registers
 /// later under the same name is never touched. The providers themselves are
 /// kept until the next execution: aborted DataFusion tasks may still hold
@@ -88,7 +88,7 @@ fn deregister_range_tables(py_ctx: &PyBioSessionContext, left_table: &str, right
 /// the GIL (issue #395).
 static RELEASED_RANGE_TABLES: Mutex<Vec<Arc<dyn TableProvider>>> = Mutex::new(Vec::new());
 
-/// Deregister the input tables of a finished lazy range execution and keep
+/// Deregister the input tables of a finished range execution and keep
 /// their providers until `drop_released_range_tables`. Called with the GIL.
 #[pyfunction]
 fn release_range_tables(py_ctx: &PyBioSessionContext, table_names: Vec<String>) {
@@ -107,9 +107,9 @@ fn drop_released_range_tables() {
     drop(released);
 }
 
-/// Input table names of one range operation. Lazy plans pass names of their
-/// own: the providers resolve the names only when the plan is executed, so two
-/// plans run in one Polars query must not share `s1`/`s2`.
+/// Input table names of one range operation. Python passes names of its own:
+/// the providers resolve the names only when the plan is executed, so two
+/// plans run at once must not share `s1`/`s2`.
 fn range_table_names(table_names: Option<(String, String)>) -> (String, String) {
     table_names.unwrap_or_else(|| (LEFT_TABLE.to_string(), RIGHT_TABLE.to_string()))
 }

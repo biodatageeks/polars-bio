@@ -27,7 +27,7 @@ from ._progress import row_progress_bar
 
 logger = logging.getLogger(__name__)
 
-# Numbers the input tables of each execution of a lazy range operation.
+# Numbers the input tables of each execution of a range operation.
 _RANGE_TABLE_COUNTER = itertools.count()
 
 

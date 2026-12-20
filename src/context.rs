@@ -75,7 +75,7 @@ impl PyBioSessionContext {
     }
 
     #[pyo3(signature = ())]
-    pub fn sync_options(&mut self) {
+    pub fn sync_options(&self) {
         for (key, value) in self.session_config.iter() {
             debug!("Setting option {} to {}", key, value);
             set_option_internal(&self.ctx, key, value);
