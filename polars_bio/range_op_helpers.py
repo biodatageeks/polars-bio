@@ -16,7 +16,13 @@ from polars_bio.polars_bio import (
 from ._metadata import set_coordinate_system
 from ._path_utils import path_format_suffix
 from .logging import logger
-from .range_op_io import _df_to_reader, _get_schema, _is_lazyframe_like, range_lazy_scan
+from .range_op_io import (
+    _df_to_reader,
+    _get_schema,
+    _is_lazyframe_like,
+    _unused_range_table_names,
+    range_lazy_scan,
+)
 
 try:
     import pandas as pd
@@ -290,6 +296,9 @@ def range_operation(
             ).to_pandas()
             return _set_result_metadata(result, zero_based)
         elif output_type == "datafusion.DataFrame":
+            # The returned DataFrame resolves its input tables by name only
+            # when it is executed, so it must not share `s1`/`s2` with later
+            # calls. The tables are file providers and stay registered.
             return range_operation_scan(
                 ctx,
                 df1,
@@ -297,6 +306,7 @@ def range_operation(
                 range_options,
                 read_options1,
                 read_options2,
+                table_names=_unused_range_table_names(ctx),
             )
         else:
             raise ValueError(
