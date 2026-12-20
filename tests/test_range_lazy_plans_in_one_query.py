@@ -84,6 +84,5 @@ def test_two_lazy_overlap_plans_in_one_query():
             # The two plans share no row, so the inner join on all columns is empty.
             assert result[1] == []
     assert len(res["results"]) == 60
-    # The input tables of an execution are dropped at the next one, so only
-    # those of the last query (two executions) are left.
-    assert len(res["tables"]) <= 4
+    # Each execution takes its input tables out of the session when it ends.
+    assert res["tables"] == []

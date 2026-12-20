@@ -23,13 +23,15 @@ COLS = ["chrom", "start", "end"]
 kind, tmp = sys.argv[1], sys.argv[2]
 
 
-def inputs(shift):
+def inputs(shift, output_type):
     a = pl.DataFrame(
         {"chrom": ["chr1", "chr1"], "start": [10 + shift, 100], "end": [50 + shift, 200]}
     )
     b = pl.DataFrame({"chrom": ["chr1"], "start": [40], "end": [60]})
     if kind == "files":
-        a_path, b_path = f"{tmp}/a{shift}.parquet", f"{tmp}/b{shift}.parquet"
+        # One pair of files per thread: no thread reads a file being written.
+        tag = f"{shift}_{output_type.split('.')[0]}"
+        a_path, b_path = f"{tmp}/a{tag}.parquet", f"{tmp}/b{tag}.parquet"
         a.write_parquet(a_path)
         b.write_parquet(b_path)
         return a_path, b_path
@@ -37,7 +39,7 @@ def inputs(shift):
 
 
 def overlap(shift, output_type):
-    a, b = inputs(shift)
+    a, b = inputs(shift, output_type)
     for _ in range(25):
         df = pb.overlap(a, b, cols1=COLS, cols2=COLS, output_type=output_type)
         if output_type == "pandas.DataFrame":
