@@ -62,8 +62,10 @@ const LEFT_TABLE: &str = "s1";
 const RIGHT_TABLE: &str = "s2";
 const DEFAULT_COLUMN_NAMES: [&str; 3] = ["contig", "start", "end"];
 
-/// Deregister the reusable `s1`/`s2` range-operation tables, dropping whatever
-/// was registered by a previous call.
+/// Deregister the given range-operation input tables before they are
+/// registered again. The eager paths reuse the fixed `s1`/`s2`, so this drops
+/// whatever a previous call registered there. Lazy executions pass fresh
+/// names; `range_op_io.py` drops their tables at the next execution.
 ///
 /// MUST be called while the GIL is held. The dropped tables may hold Arrow
 /// batches whose buffers are owned by Python (imported over the Arrow C Data
