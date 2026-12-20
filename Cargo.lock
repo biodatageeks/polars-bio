@@ -1477,8 +1477,8 @@ dependencies = [
 
 [[package]]
 name = "datafusion-bio-format-bam"
-version = "1.17.2"
-source = "git+https://github.com/biodatageeks/datafusion-bio-formats.git?tag=v1.17.2#23714b464c8e9512126ca4f77c4fec59f08a00f3"
+version = "1.17.3"
+source = "git+https://github.com/biodatageeks/datafusion-bio-formats.git?tag=v1.17.3#27d9231cc0a11f2d3a32ba6498a723ec6a356757"
 dependencies = [
  "async-stream",
  "async-trait",
@@ -1503,8 +1503,8 @@ dependencies = [
 
 [[package]]
 name = "datafusion-bio-format-bbi"
-version = "1.15.2"
-source = "git+https://github.com/biodatageeks/datafusion-bio-formats.git?tag=v1.17.2#23714b464c8e9512126ca4f77c4fec59f08a00f3"
+version = "1.15.3"
+source = "git+https://github.com/biodatageeks/datafusion-bio-formats.git?tag=v1.17.3#27d9231cc0a11f2d3a32ba6498a723ec6a356757"
 dependencies = [
  "async-trait",
  "bigtools",
@@ -1515,8 +1515,8 @@ dependencies = [
 
 [[package]]
 name = "datafusion-bio-format-bed"
-version = "1.17.2"
-source = "git+https://github.com/biodatageeks/datafusion-bio-formats.git?tag=v1.17.2#23714b464c8e9512126ca4f77c4fec59f08a00f3"
+version = "1.17.3"
+source = "git+https://github.com/biodatageeks/datafusion-bio-formats.git?tag=v1.17.3#27d9231cc0a11f2d3a32ba6498a723ec6a356757"
 dependencies = [
  "async-compression",
  "async-stream",
@@ -1538,8 +1538,8 @@ dependencies = [
 
 [[package]]
 name = "datafusion-bio-format-bgen"
-version = "0.9.2"
-source = "git+https://github.com/biodatageeks/datafusion-bio-formats.git?tag=v1.17.2#23714b464c8e9512126ca4f77c4fec59f08a00f3"
+version = "0.9.3"
+source = "git+https://github.com/biodatageeks/datafusion-bio-formats.git?tag=v1.17.3#27d9231cc0a11f2d3a32ba6498a723ec6a356757"
 dependencies = [
  "async-stream",
  "async-trait",
@@ -1558,8 +1558,8 @@ dependencies = [
 
 [[package]]
 name = "datafusion-bio-format-cooler"
-version = "1.17.2"
-source = "git+https://github.com/biodatageeks/datafusion-bio-formats.git?tag=v1.17.2#23714b464c8e9512126ca4f77c4fec59f08a00f3"
+version = "1.17.3"
+source = "git+https://github.com/biodatageeks/datafusion-bio-formats.git?tag=v1.17.3#27d9231cc0a11f2d3a32ba6498a723ec6a356757"
 dependencies = [
  "async-trait",
  "datafusion",
@@ -1573,8 +1573,8 @@ dependencies = [
 
 [[package]]
 name = "datafusion-bio-format-core"
-version = "1.17.2"
-source = "git+https://github.com/biodatageeks/datafusion-bio-formats.git?tag=v1.17.2#23714b464c8e9512126ca4f77c4fec59f08a00f3"
+version = "1.17.3"
+source = "git+https://github.com/biodatageeks/datafusion-bio-formats.git?tag=v1.17.3#27d9231cc0a11f2d3a32ba6498a723ec6a356757"
 dependencies = [
  "async-compression",
  "bytes",
@@ -1596,8 +1596,8 @@ dependencies = [
 
 [[package]]
 name = "datafusion-bio-format-cram"
-version = "1.17.2"
-source = "git+https://github.com/biodatageeks/datafusion-bio-formats.git?tag=v1.17.2#23714b464c8e9512126ca4f77c4fec59f08a00f3"
+version = "1.17.3"
+source = "git+https://github.com/biodatageeks/datafusion-bio-formats.git?tag=v1.17.3#27d9231cc0a11f2d3a32ba6498a723ec6a356757"
 dependencies = [
  "async-stream",
  "async-trait",
@@ -1622,8 +1622,8 @@ dependencies = [
 
 [[package]]
 name = "datafusion-bio-format-fasta"
-version = "1.17.2"
-source = "git+https://github.com/biodatageeks/datafusion-bio-formats.git?tag=v1.17.2#23714b464c8e9512126ca4f77c4fec59f08a00f3"
+version = "1.17.3"
+source = "git+https://github.com/biodatageeks/datafusion-bio-formats.git?tag=v1.17.3#27d9231cc0a11f2d3a32ba6498a723ec6a356757"
 dependencies = [
  "async-compression",
  "async-stream",
@@ -1645,8 +1645,8 @@ dependencies = [
 
 [[package]]
 name = "datafusion-bio-format-fastq"
-version = "1.17.2"
-source = "git+https://github.com/biodatageeks/datafusion-bio-formats.git?tag=v1.17.2#23714b464c8e9512126ca4f77c4fec59f08a00f3"
+version = "1.17.3"
+source = "git+https://github.com/biodatageeks/datafusion-bio-formats.git?tag=v1.17.3#27d9231cc0a11f2d3a32ba6498a723ec6a356757"
 dependencies = [
  "async-compression",
  "async-stream",
@@ -1669,8 +1669,8 @@ dependencies = [
 
 [[package]]
 name = "datafusion-bio-format-foldcomp"
-version = "0.6.2"
-source = "git+https://github.com/biodatageeks/datafusion-bio-formats.git?tag=v1.17.2#23714b464c8e9512126ca4f77c4fec59f08a00f3"
+version = "0.6.3"
+source = "git+https://github.com/biodatageeks/datafusion-bio-formats.git?tag=v1.17.3#27d9231cc0a11f2d3a32ba6498a723ec6a356757"
 dependencies = [
  "async-trait",
  "datafusion",
@@ -1681,8 +1681,8 @@ dependencies = [
 
 [[package]]
 name = "datafusion-bio-format-gff"
-version = "1.17.2"
-source = "git+https://github.com/biodatageeks/datafusion-bio-formats.git?tag=v1.17.2#23714b464c8e9512126ca4f77c4fec59f08a00f3"
+version = "1.17.3"
+source = "git+https://github.com/biodatageeks/datafusion-bio-formats.git?tag=v1.17.3#27d9231cc0a11f2d3a32ba6498a723ec6a356757"
 dependencies = [
  "async-compression",
  "async-stream",
@@ -1709,8 +1709,8 @@ dependencies = [
 
 [[package]]
 name = "datafusion-bio-format-gtf"
-version = "1.17.2"
-source = "git+https://github.com/biodatageeks/datafusion-bio-formats.git?tag=v1.17.2#23714b464c8e9512126ca4f77c4fec59f08a00f3"
+version = "1.17.3"
+source = "git+https://github.com/biodatageeks/datafusion-bio-formats.git?tag=v1.17.3#27d9231cc0a11f2d3a32ba6498a723ec6a356757"
 dependencies = [
  "async-compression",
  "async-stream",
@@ -1733,8 +1733,8 @@ dependencies = [
 
 [[package]]
 name = "datafusion-bio-format-msa"
-version = "1.17.2"
-source = "git+https://github.com/biodatageeks/datafusion-bio-formats.git?tag=v1.17.2#23714b464c8e9512126ca4f77c4fec59f08a00f3"
+version = "1.17.3"
+source = "git+https://github.com/biodatageeks/datafusion-bio-formats.git?tag=v1.17.3#27d9231cc0a11f2d3a32ba6498a723ec6a356757"
 dependencies = [
  "async-stream",
  "async-trait",
@@ -1752,8 +1752,8 @@ dependencies = [
 
 [[package]]
 name = "datafusion-bio-format-pairs"
-version = "1.17.2"
-source = "git+https://github.com/biodatageeks/datafusion-bio-formats.git?tag=v1.17.2#23714b464c8e9512126ca4f77c4fec59f08a00f3"
+version = "1.17.3"
+source = "git+https://github.com/biodatageeks/datafusion-bio-formats.git?tag=v1.17.3#27d9231cc0a11f2d3a32ba6498a723ec6a356757"
 dependencies = [
  "async-compression",
  "async-stream",
@@ -1779,8 +1779,8 @@ dependencies = [
 
 [[package]]
 name = "datafusion-bio-format-pgen"
-version = "0.9.2"
-source = "git+https://github.com/biodatageeks/datafusion-bio-formats.git?tag=v1.17.2#23714b464c8e9512126ca4f77c4fec59f08a00f3"
+version = "0.9.3"
+source = "git+https://github.com/biodatageeks/datafusion-bio-formats.git?tag=v1.17.3#27d9231cc0a11f2d3a32ba6498a723ec6a356757"
 dependencies = [
  "async-stream",
  "async-trait",
@@ -1798,8 +1798,8 @@ dependencies = [
 
 [[package]]
 name = "datafusion-bio-format-structure"
-version = "0.6.2"
-source = "git+https://github.com/biodatageeks/datafusion-bio-formats.git?tag=v1.17.2#23714b464c8e9512126ca4f77c4fec59f08a00f3"
+version = "0.6.3"
+source = "git+https://github.com/biodatageeks/datafusion-bio-formats.git?tag=v1.17.3#27d9231cc0a11f2d3a32ba6498a723ec6a356757"
 dependencies = [
  "async-stream",
  "async-trait",
@@ -1812,8 +1812,8 @@ dependencies = [
 
 [[package]]
 name = "datafusion-bio-format-vcf"
-version = "1.17.2"
-source = "git+https://github.com/biodatageeks/datafusion-bio-formats.git?tag=v1.17.2#23714b464c8e9512126ca4f77c4fec59f08a00f3"
+version = "1.17.3"
+source = "git+https://github.com/biodatageeks/datafusion-bio-formats.git?tag=v1.17.3#27d9231cc0a11f2d3a32ba6498a723ec6a356757"
 dependencies = [
  "async-compression",
  "async-stream",
