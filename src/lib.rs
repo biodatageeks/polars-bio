@@ -25,13 +25,13 @@ mod utils;
 mod write;
 
 use std::string::ToString;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use datafusion::arrow::array::RecordBatchReader;
 use datafusion::arrow::ffi_stream::ArrowArrayStreamReader;
 use datafusion::arrow::pyarrow::PyArrowType;
 use datafusion::dataframe::DataFrame;
-use datafusion::datasource::MemTable;
+use datafusion::datasource::{MemTable, TableProvider};
 use datafusion::physical_plan::ExecutionPlanProperties;
 use datafusion_bio_format_core::object_storage::ObjectStorageOptions;
 use datafusion_bio_format_vcf::table_provider::describe_fields;
@@ -65,7 +65,7 @@ const DEFAULT_COLUMN_NAMES: [&str; 3] = ["contig", "start", "end"];
 /// Deregister the given range-operation input tables before they are
 /// registered again. The eager paths reuse the fixed `s1`/`s2`, so this drops
 /// whatever a previous call registered there. Lazy executions pass fresh
-/// names; `range_op_io.py` drops their tables at the next execution.
+/// names; `release_range_tables` takes their tables out when they end.
 ///
 /// MUST be called while the GIL is held. The dropped tables may hold Arrow
 /// batches whose buffers are owned by Python (imported over the Arrow C Data
@@ -78,6 +78,33 @@ fn deregister_range_tables(py_ctx: &PyBioSessionContext, left_table: &str, right
     let ctx = &py_ctx.ctx;
     let _ = ctx.deregister_table(left_table);
     let _ = ctx.deregister_table(right_table);
+}
+
+/// Input tables of finished lazy range executions. They are taken out of the
+/// session as soon as the execution ends, so a table that the user registers
+/// later under the same name is never touched. The providers themselves are
+/// kept until the next execution: aborted DataFusion tasks may still hold
+/// their Python-owned batches, and the last reference must be dropped under
+/// the GIL (issue #395).
+static RELEASED_RANGE_TABLES: Mutex<Vec<Arc<dyn TableProvider>>> = Mutex::new(Vec::new());
+
+/// Deregister the input tables of a finished lazy range execution and keep
+/// their providers until `drop_released_range_tables`. Called with the GIL.
+#[pyfunction]
+fn release_range_tables(py_ctx: &PyBioSessionContext, table_names: Vec<String>) {
+    let mut released = RELEASED_RANGE_TABLES.lock().unwrap();
+    for name in table_names {
+        if let Ok(Some(table)) = py_ctx.ctx.deregister_table(&name) {
+            released.push(table);
+        }
+    }
+}
+
+/// Drop the providers kept by `release_range_tables`. Called with the GIL.
+#[pyfunction]
+fn drop_released_range_tables() {
+    let released = std::mem::take(&mut *RELEASED_RANGE_TABLES.lock().unwrap());
+    drop(released);
 }
 
 /// Input table names of one range operation. Lazy plans pass names of their
@@ -1511,6 +1538,8 @@ fn polars_bio(_py: Python, m: &Bound<PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(range_operation_frame, m)?)?;
     m.add_function(wrap_pyfunction!(range_operation_lazy, m)?)?;
     m.add_function(wrap_pyfunction!(range_operation_scan, m)?)?;
+    m.add_function(wrap_pyfunction!(release_range_tables, m)?)?;
+    m.add_function(wrap_pyfunction!(drop_released_range_tables, m)?)?;
     m.add_function(wrap_pyfunction!(py_register_table, m)?)?;
     m.add_function(wrap_pyfunction!(py_debug_arrow_stream_partition_count, m)?)?;
     m.add_function(wrap_pyfunction!(py_read_table, m)?)?;

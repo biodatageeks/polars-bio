@@ -12,11 +12,13 @@ from polars_bio.polars_bio import (
     InputFormat,
     RangeOptions,
     ReadOptions,
+    drop_released_range_tables,
     py_read_table,
     py_register_table,
     range_operation_frame,
     range_operation_lazy,
     range_operation_scan,
+    release_range_tables,
 )
 
 from ._io_source import register_io_source
@@ -27,30 +29,16 @@ logger = logging.getLogger(__name__)
 
 # Numbers the input tables of each execution of a lazy range operation.
 _RANGE_TABLE_COUNTER = itertools.count()
-# Input tables of finished executions, dropped at the start of the next one.
-_FINISHED_RANGE_TABLES: list[str] = []
 
 
 def _unused_range_table_names(ctx: BioSessionContext) -> tuple[str, str]:
-    # Skip names that the user registered in the shared session: the cleanup
-    # after the execution would otherwise drop the user's table.
+    # Skip names that the user registered in the shared session: registering
+    # the inputs would otherwise replace the user's table.
     while True:
         n = next(_RANGE_TABLE_COUNTER)
         table_names = (f"s1_{n}", f"s2_{n}")
         if not any(ctx.table_exist(name) for name in table_names):
             return table_names
-
-
-def _drop_finished_range_tables(ctx: BioSessionContext) -> None:
-    # A finished execution may have been stopped early, and its aborted
-    # DataFusion tasks may still hold batches. Dropping its tables only at the
-    # next execution, under the GIL, keeps the last reference to Python-owned
-    # batches away from the GIL-free workers (issue #395), as with `s1`/`s2`.
-    while _FINISHED_RANGE_TABLES:
-        try:
-            ctx.deregister_table(_FINISHED_RANGE_TABLES.pop())
-        except Exception:
-            pass
 
 
 try:
@@ -109,14 +97,14 @@ def range_lazy_scan(
         # plan is executed. Polars may run several of these sources at once
         # (`pl.collect_all`, joins), so each execution registers its inputs
         # under names of its own.
-        _drop_finished_range_tables(ctx)
+        drop_released_range_tables()
         table_names = _unused_range_table_names(ctx)
         try:
             yield from _run_range_source(
                 with_columns, predicate, _n_rows, _batch_size, table_names
             )
         finally:
-            _FINISHED_RANGE_TABLES.extend(table_names)
+            release_range_tables(ctx, list(table_names))
 
     def _run_range_source(
         with_columns: Union[pl.Expr, None],
