@@ -5330,8 +5330,10 @@ _table_name_locks_guard = threading.Lock()
 def _table_name_lock(path, name, input_format):
     if name is None:
         name = py_default_table_name(path, input_format)
+    # DataFusion lowercases unquoted table names, so "Sample" and "sample"
+    # are one table and must share one lock.
     with _table_name_locks_guard:
-        return _table_name_locks.setdefault(name, threading.Lock())
+        return _table_name_locks.setdefault(name.lower(), threading.Lock())
 
 
 def _register_named_table(context, path, name, input_format, read_options):
