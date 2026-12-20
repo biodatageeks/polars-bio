@@ -1,7 +1,9 @@
 """
 A lazy range operation registers its inputs under names of its own and drops
 them once it is done. Those names must not be ones that the user registered in
-the shared session, or the range operation drops the user's table.
+the shared session, or the range operation drops the user's table. A table
+that the user registers later under a name that an execution has released must
+survive the next executions as well.
 """
 
 import json
@@ -39,6 +41,11 @@ try:
 except BaseException as e:
     errors.append(f"frame: {type(e).__name__}: {e}"[-300:])
 
+# The first execution used `s1_1`/`s2_1` and has released them. Tables that
+# the user registers under these names afterwards must survive later executions.
+pb.from_polars("s1_1", user)
+pb.from_polars("s2_1", other)
+
 # Two plans in one query also run two range executions at the same time.
 pairs = []
 for _ in range(10):
@@ -51,7 +58,7 @@ for _ in range(10):
         errors.append(f"collect_all: {type(e).__name__}: {e}"[-300:])
 
 user_rows = {}
-for name in ("s1_0", "s2_0"):
+for name in ("s1_0", "s2_0", "s1_1", "s2_1"):
     try:
         user_rows[name] = sorted(
             map(tuple, pb.sql(f"SELECT chrom, start, \"end\" FROM {name}").collect().rows())
@@ -89,4 +96,6 @@ def test_lazy_range_operation_keeps_user_tables():
     assert res["user"] == {
         "s1_0": [["chr2", 1, 5]],
         "s2_0": [["chr2", 3, 9]],
+        "s1_1": [["chr2", 1, 5]],
+        "s2_1": [["chr2", 3, 9]],
     }
