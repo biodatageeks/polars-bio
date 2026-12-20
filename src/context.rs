@@ -121,6 +121,14 @@ impl PyBioSessionContext {
         Ok(())
     }
 
+    /// Returns whether a table of this name is registered.
+    #[pyo3(signature = (name))]
+    pub fn table_exist(&self, name: &str) -> PyResult<bool> {
+        self.ctx
+            .table_exist(name)
+            .map_err(|e| PyValueError::new_err(e.to_string()))
+    }
+
     /// Returns a DataFrame for a registered table by name.
     #[pyo3(signature = (name))]
     pub fn table(&self, name: &str, py: Python) -> PyResult<PyDataFrame> {
