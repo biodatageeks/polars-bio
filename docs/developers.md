@@ -122,7 +122,7 @@ datafusion-bio-function-seq = { git = "https://github.com/biodatageeks/datafusio
 
 ## I/O Pipeline & Polars IO Plugin
 
-polars-bio uses the [Polars IO plugin](https://docs.pola.rs/api/python/stable/reference/io_plugins.html) mechanism (`register_io_source`) to bridge between DataFusion's streaming execution and Polars' lazy evaluation. This section documents the end-to-end I/O pipeline and the pushdown optimizations applied at each stage.
+polars-bio uses the [Polars IO plugin](https://docs.pola.rs/api/python/stable/reference/api/polars.io.plugins.register_io_source.html) mechanism (`register_io_source`) to bridge between DataFusion's streaming execution and Polars' lazy evaluation. This section documents the end-to-end I/O pipeline and the pushdown optimizations applied at each stage.
 
 ### Overview
 
