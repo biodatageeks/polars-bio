@@ -75,7 +75,7 @@ impl PyBioSessionContext {
     }
 
     #[pyo3(signature = ())]
-    pub fn sync_options(&mut self) {
+    pub fn sync_options(&self) {
         for (key, value) in self.session_config.iter() {
             debug!("Setting option {} to {}", key, value);
             set_option_internal(&self.ctx, key, value);
@@ -119,6 +119,14 @@ impl PyBioSessionContext {
             ))
         })?;
         Ok(())
+    }
+
+    /// Returns whether a table of this name is registered.
+    #[pyo3(signature = (name))]
+    pub fn table_exist(&self, name: &str) -> PyResult<bool> {
+        self.ctx
+            .table_exist(name)
+            .map_err(|e| PyValueError::new_err(e.to_string()))
     }
 
     /// Returns a DataFrame for a registered table by name.
