@@ -1169,6 +1169,7 @@ class SQL:
         timeout: int = 300,
         enable_request_payer: bool = False,
         compression_type: str = "auto",
+        use_zero_based: Optional[bool] = None,
     ) -> None:
         """
         Register a Pairs (Hi-C) file as a Datafusion table.
@@ -1186,9 +1187,10 @@ class SQL:
             timeout: The timeout in seconds for reading the file from object storage.
             enable_request_payer: Whether to enable request payer for object storage.
             compression_type: The compression type. If not specified, it will be detected automatically.
+            use_zero_based: If True, register 0-based half-open coordinates. If False, 1-based closed. If None (default), uses the global configuration `datafusion.bio.coordinate_system_zero_based`.
 
         !!! note
-            Pairs format uses **1-based** coordinate system for pos1 and pos2.
+            Pairs files store 1-based positions; `use_zero_based` controls the values in the registered table.
 
         !!! Example
             ```python
@@ -1210,6 +1212,7 @@ class SQL:
 
         pairs_read_options = PairsReadOptions(
             object_storage_options=object_storage_options,
+            zero_based=_resolve_zero_based(use_zero_based),
         )
         read_options = ReadOptions(pairs_read_options=pairs_read_options)
         _register_named_table(ctx, path, name, InputFormat.Pairs, read_options)

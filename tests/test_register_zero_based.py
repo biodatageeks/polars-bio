@@ -1,7 +1,8 @@
 """register_* must honour the global coordinate system like scan_* (issue #536)."""
 
-import polars_bio as pb
 import pytest
+
+import polars_bio as pb
 
 DATA = "tests/data/io"
 CASES = [
@@ -13,6 +14,7 @@ CASES = [
     ("bam", pb.register_bam, pb.scan_bam, f"{DATA}/bam/test.bam"),
     ("sam", pb.register_sam, pb.scan_sam, f"{DATA}/sam/test.sam"),
     ("cram", pb.register_cram, pb.scan_cram, f"{DATA}/cram/test.cram"),
+    ("pairs", pb.register_pairs, pb.scan_pairs, f"{DATA}/pairs/test.pairs"),
 ]
 
 
@@ -22,8 +24,12 @@ def _restore_global():
     pb.set_option(pb.POLARS_BIO_COORDINATE_SYSTEM_ZERO_BASED, False)
 
 
-def _starts(lf):
-    return lf.select("start").collect().to_series().head(20).to_list()
+def _column(fmt):
+    return "pos1" if fmt == "pairs" else "start"
+
+
+def _starts(lf, column):
+    return lf.select(column).collect().to_series().head(20).to_list()
 
 
 @pytest.mark.parametrize("fmt,register,scan,path", CASES, ids=[c[0] for c in CASES])
@@ -32,13 +38,17 @@ def test_register_follows_global_setting(fmt, register, scan, path, global_zero_
     pb.set_option(pb.POLARS_BIO_COORDINATE_SYSTEM_ZERO_BASED, global_zero_based)
     name = f"t536_{fmt}_{global_zero_based}"
     register(path, name)
-    assert _starts(pb.sql(f"SELECT start FROM {name}")) == _starts(scan(path))
+    column = _column(fmt)
+    assert _starts(pb.sql(f"SELECT {column} FROM {name}"), column) == _starts(
+        scan(path), column
+    )
 
 
 @pytest.mark.parametrize("fmt,register,scan,path", CASES, ids=[c[0] for c in CASES])
 def test_register_explicit_use_zero_based(fmt, register, scan, path):
     pb.set_option(pb.POLARS_BIO_COORDINATE_SYSTEM_ZERO_BASED, False)
     register(path, f"t536x_{fmt}", use_zero_based=True)
-    assert _starts(pb.sql(f"SELECT start FROM t536x_{fmt}")) == _starts(
-        scan(path, use_zero_based=True)
+    column = _column(fmt)
+    assert _starts(pb.sql(f"SELECT {column} FROM t536x_{fmt}"), column) == _starts(
+        scan(path, use_zero_based=True), column
     )
