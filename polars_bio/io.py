@@ -5020,48 +5020,51 @@ def _lazy_scan(
         # 5. Stream with safety net
         df_stream = query_df.execute_stream()
         progress_bar = row_progress_bar()
-        remaining = int(n_rows) if n_rows is not None else None
-        rootless_row_count = 0
-        for r in df_stream:
-            out = pl.DataFrame(r.to_pyarrow())
-            # Source of truth: reapply the full predicate/projection client-side
-            # unless the helper certified the pushdown was complete.
-            if predicate is not None and needs_client_filter:
-                out = out.filter(predicate)
+        try:
+            remaining = int(n_rows) if n_rows is not None else None
+            rootless_row_count = 0
+            for r in df_stream:
+                out = pl.DataFrame(r.to_pyarrow())
+                # Source of truth: reapply the full predicate/projection client-side
+                # unless the helper certified the pushdown was complete.
+                if predicate is not None and needs_client_filter:
+                    out = out.filter(predicate)
 
-            if remaining is not None:
-                if remaining <= 0:
-                    break
-                if len(out) > remaining:
-                    out = out.head(remaining)
-                remaining -= len(out)
+                if remaining is not None:
+                    if remaining <= 0:
+                        break
+                    if len(out) > remaining:
+                        out = out.head(remaining)
+                    remaining -= len(out)
 
-            # Rootless projections such as ``pl.len()`` are whole-stream
-            # expressions. Applying them to each RecordBatch would emit partial
-            # aggregates, so retain only the total input height and evaluate once
-            # after the stream is exhausted. Arrow's NullArray has no value
-            # buffer, keeping this metadata-only even for very large counts.
-            if rootless_client_projection:
-                rootless_row_count += len(out)
+                # Rootless projections such as ``pl.len()`` are whole-stream
+                # expressions. Applying them to each RecordBatch would emit partial
+                # aggregates, so retain only the total input height and evaluate once
+                # after the stream is exhausted. Arrow's NullArray has no value
+                # buffer, keeping this metadata-only even for very large counts.
+                if rootless_client_projection:
+                    rootless_row_count += len(out)
+                    if remaining is not None and remaining <= 0:
+                        break
+                    continue
+
+                if with_columns is not None and needs_client_select:
+                    out = out.select(with_columns)
+
+                progress_bar.update(len(out))
+                yield out
                 if remaining is not None and remaining <= 0:
-                    break
-                continue
+                    return
 
-            if with_columns is not None and needs_client_select:
-                out = out.select(with_columns)
-
-            progress_bar.update(len(out))
-            yield out
-            if remaining is not None and remaining <= 0:
-                return
-
-        if rootless_client_projection:
-            virtual_rows = pa.record_batch(
-                [pa.nulls(rootless_row_count)], names=["__polars_bio_row"]
-            ).drop_columns(["__polars_bio_row"])
-            out = pl.DataFrame(virtual_rows).select(with_columns)
-            progress_bar.update(len(out))
-            yield out
+            if rootless_client_projection:
+                virtual_rows = pa.record_batch(
+                    [pa.nulls(rootless_row_count)], names=["__polars_bio_row"]
+                ).drop_columns(["__polars_bio_row"])
+                out = pl.DataFrame(virtual_rows).select(with_columns)
+                progress_bar.update(len(out))
+                yield out
+        finally:
+            progress_bar.close()
 
     return register_io_source(_overlap_source, schema=original_schema)
 
