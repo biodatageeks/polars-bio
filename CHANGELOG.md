@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `datafusion-bio-formats` moved to v1.17.2 and `datafusion-bio-function-*` to v0.27.4. The fixes below come with them.
 
 ### Fixed
+- `register_vcf`, `register_bcf`, `register_gff`, `register_gtf`, `register_bed`, `register_bam`, `register_sam` and `register_cram` follow the global coordinate system, like `scan_*`. They always returned 0-based starts before, so with the default 1-based setting `start` was one lower than in `scan_*` (#536). Each takes a new `use_zero_based` argument. Pass `use_zero_based=True` to keep the old values.
 - VCF: a record at POS 0 (a telomere) no longer panics in plain-gzip and remote files. Scans that need its position return an error that names the chromosome (biodatageeks/datafusion-bio-formats#306).
 - VCF: an INFO or FORMAT value that does not fit its declared type now gives an error that names the key, and no longer fails a scan that did not select this key (biodatageeks/datafusion-bio-formats#307).
 - VCF: files older than VCFv4.3 with two header lines of the same key and ID, such as two `##GATKCommandLine=<ID=ApplyVQSR,...>` lines written by GATK, can be read. The first line is kept, with a warning (biodatageeks/datafusion-bio-formats#308).

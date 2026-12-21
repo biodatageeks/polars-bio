@@ -63,6 +63,7 @@ class SQL:
         timeout: int = 300,
         enable_request_payer: bool = False,
         compression_type: str = "auto",
+        use_zero_based: Optional[bool] = None,
     ) -> None:
         """Register a text VCF file as a DataFusion table.
 
@@ -77,6 +78,7 @@ class SQL:
             compression_type: The compression type of the VCF file. If not specified, it will be detected automatically..
             max_retries:  The maximum number of retries for reading the file from object storage.
             timeout: The timeout in seconds for reading the file from object storage.
+            use_zero_based: If True, register 0-based half-open coordinates. If False, 1-based closed. If None (default), uses the global configuration `datafusion.bio.coordinate_system_zero_based`.
         !!! note
             VCF reader uses **1-based** coordinate system for the `start` and `end` columns.
 
@@ -106,6 +108,7 @@ class SQL:
             timeout=timeout,
             enable_request_payer=enable_request_payer,
             compression_type=compression_type,
+            use_zero_based=use_zero_based,
         )
 
     @staticmethod
@@ -123,6 +126,7 @@ class SQL:
         timeout: int = 300,
         enable_request_payer: bool = False,
         compression_type: str = "auto",
+        use_zero_based: Optional[bool] = None,
     ) -> None:
         """Register a BCF file as a DataFusion table.
 
@@ -140,6 +144,7 @@ class SQL:
             timeout: Object-store timeout in seconds.
             enable_request_payer: Enable AWS request-payer access.
             compression_type: Compression override. The default detects BCF automatically.
+            use_zero_based: If True, register 0-based half-open coordinates. If False, 1-based closed. If None (default), uses the global configuration `datafusion.bio.coordinate_system_zero_based`.
         """
         _validate_bcf_genotype_output(genotype_output, format_fields)
         _validate_variant_input_path(path, "bcf", operation="register")
@@ -157,6 +162,7 @@ class SQL:
             timeout=timeout,
             enable_request_payer=enable_request_payer,
             compression_type=compression_type,
+            use_zero_based=use_zero_based,
         )
 
     @staticmethod
@@ -174,6 +180,7 @@ class SQL:
         timeout: int,
         enable_request_payer: bool,
         compression_type: str,
+        use_zero_based: Optional[bool],
     ) -> None:
 
         object_storage_options = PyObjectStorageOptions(
@@ -214,6 +221,7 @@ class SQL:
             samples=samples,
             object_storage_options=object_storage_options,
             genotype_output=genotype_output,
+            zero_based=_resolve_zero_based(use_zero_based),
         )
         read_options = ReadOptions(vcf_read_options=vcf_read_options)
         _register_named_table(ctx, path, name, InputFormat.Vcf, read_options)
@@ -262,6 +270,7 @@ class SQL:
         timeout: int = 300,
         enable_request_payer: bool = False,
         compression_type: str = "auto",
+        use_zero_based: Optional[bool] = None,
     ) -> None:
         """
         Register a GFF file as a Datafusion table.
@@ -276,6 +285,7 @@ class SQL:
             compression_type: The compression type of the GFF file. If not specified, it will be detected automatically based on the file extension. BGZF and GZIP compression is supported ('bgz' and 'gz').
             max_retries:  The maximum number of retries for reading the file from object storage.
             timeout: The timeout in seconds for reading the file from object storage.
+            use_zero_based: If True, register 0-based half-open coordinates. If False, 1-based closed. If None (default), uses the global configuration `datafusion.bio.coordinate_system_zero_based`.
         !!! note
             GFF reader uses **1-based** coordinate system for the `start` and `end` columns.
 
@@ -321,6 +331,7 @@ class SQL:
         gff_read_options = GffReadOptions(
             attr_fields=None,
             object_storage_options=object_storage_options,
+            zero_based=_resolve_zero_based(use_zero_based),
         )
         read_options = ReadOptions(gff_read_options=gff_read_options)
         _register_named_table(ctx, path, name, InputFormat.Gff, read_options)
@@ -336,6 +347,7 @@ class SQL:
         timeout: int = 300,
         enable_request_payer: bool = False,
         compression_type: str = "auto",
+        use_zero_based: Optional[bool] = None,
     ) -> None:
         """
         Register a GTF file as a Datafusion table.
@@ -353,6 +365,7 @@ class SQL:
             compression_type: The compression type of the GTF file. If not specified, it will be detected automatically based on the file extension. BGZF and GZIP compression is supported ('bgz' and 'gz').
             max_retries:  The maximum number of retries for reading the file from object storage.
             timeout: The timeout in seconds for reading the file from object storage.
+            use_zero_based: If True, register 0-based half-open coordinates. If False, 1-based closed. If None (default), uses the global configuration `datafusion.bio.coordinate_system_zero_based`.
 
         !!! note
             GTF reader uses **1-based** coordinate system for the `start` and `end` columns.
@@ -377,6 +390,7 @@ class SQL:
         gtf_read_options = GtfReadOptions(
             attr_fields=None,
             object_storage_options=object_storage_options,
+            zero_based=_resolve_zero_based(use_zero_based),
         )
         read_options = ReadOptions(gtf_read_options=gtf_read_options)
         _register_named_table(ctx, path, name, InputFormat.Gtf, read_options)
@@ -463,6 +477,7 @@ class SQL:
         timeout: int = 300,
         enable_request_payer: bool = False,
         compression_type: str = "auto",
+        use_zero_based: Optional[bool] = None,
     ) -> None:
         """
         Register a BED file as a Datafusion table.
@@ -477,6 +492,7 @@ class SQL:
             compression_type: The compression type of the BED file. If not specified, it will be detected automatically..
             max_retries:  The maximum number of retries for reading the file from object storage.
             timeout: The timeout in seconds for reading the file from object storage.
+            use_zero_based: If True, register 0-based half-open coordinates. If False, 1-based closed. If None (default), uses the global configuration `datafusion.bio.coordinate_system_zero_based`.
 
         !!! Note
             Only **BED4** format is supported. It extends the basic BED format (BED3) by adding a name field, resulting in four columns: chromosome, start position, end position, and name.
@@ -532,6 +548,7 @@ class SQL:
 
         bed_read_options = BedReadOptions(
             object_storage_options=object_storage_options,
+            zero_based=_resolve_zero_based(use_zero_based),
         )
         read_options = ReadOptions(bed_read_options=bed_read_options)
         _register_named_table(ctx, path, name, InputFormat.Bed, read_options)
@@ -945,6 +962,7 @@ class SQL:
         infer_tag_types: bool = True,
         infer_tag_sample_size: int = 100,
         tag_type_hints: Union[list[str], None] = None,
+        use_zero_based: Optional[bool] = None,
     ) -> None:
         """
         Register a BAM file as a Datafusion table.
@@ -962,6 +980,7 @@ class SQL:
             infer_tag_types: If True (default), sample the file to auto-detect types for custom/unknown tags.
             infer_tag_sample_size: Number of records to sample for tag type inference (default: 100).
             tag_type_hints: Explicit SAM-style type hints for tags (e.g., ["pt:i", "ML:B:C", "FZ:B:S"]). Supported forms: TAG:TYPE, TAG:B, or TAG:B:SUBTYPE where TYPE is one of A, c, C, s, S, i, I, f, Z, H and SUBTYPE is one of c, C, s, S, i, I, f.
+            use_zero_based: If True, register 0-based half-open coordinates. If False, 1-based closed. If None (default), uses the global configuration `datafusion.bio.coordinate_system_zero_based`.
         !!! note
             BAM reader uses **1-based** coordinate system for the `start`, `end`, `mate_start`, `mate_end` columns.
 
@@ -1011,6 +1030,7 @@ class SQL:
             infer_tag_types=infer_tag_types,
             infer_tag_sample_size=infer_tag_sample_size,
             tag_type_hints=tag_type_hints,
+            zero_based=_resolve_zero_based(use_zero_based),
         )
         read_options = ReadOptions(bam_read_options=bam_read_options)
         _register_named_table(ctx, path, name, InputFormat.Bam, read_options)
@@ -1023,6 +1043,7 @@ class SQL:
         infer_tag_types: bool = True,
         infer_tag_sample_size: int = 100,
         tag_type_hints: Union[list[str], None] = None,
+        use_zero_based: Optional[bool] = None,
     ) -> None:
         """
         Register a SAM file as a Datafusion table.
@@ -1039,6 +1060,7 @@ class SQL:
             infer_tag_types: If True (default), sample the file to auto-detect types for custom/unknown tags.
             infer_tag_sample_size: Number of records to sample for tag type inference (default: 100).
             tag_type_hints: Explicit SAM-style type hints for tags (e.g., ["pt:i", "ML:B:C", "FZ:B:S"]). Supported forms: TAG:TYPE, TAG:B, or TAG:B:SUBTYPE where TYPE is one of A, c, C, s, S, i, I, f, Z, H and SUBTYPE is one of c, C, s, S, i, I, f.
+            use_zero_based: If True, register 0-based half-open coordinates. If False, 1-based closed. If None (default), uses the global configuration `datafusion.bio.coordinate_system_zero_based`.
 
         !!! Example
             ```python
@@ -1055,6 +1077,7 @@ class SQL:
             infer_tag_types=infer_tag_types,
             infer_tag_sample_size=infer_tag_sample_size,
             tag_type_hints=tag_type_hints,
+            zero_based=_resolve_zero_based(use_zero_based),
         )
         read_options = ReadOptions(bam_read_options=bam_read_options)
         _register_named_table(ctx, path, name, InputFormat.Sam, read_options)
@@ -1073,6 +1096,7 @@ class SQL:
         infer_tag_types: bool = True,
         infer_tag_sample_size: int = 100,
         tag_type_hints: Union[list[str], None] = None,
+        use_zero_based: Optional[bool] = None,
     ) -> None:
         """
         Register a CRAM file as a Datafusion table.
@@ -1100,6 +1124,7 @@ class SQL:
             infer_tag_types: If True (default), sample the file to auto-detect types for custom/unknown tags.
             infer_tag_sample_size: Number of records to sample for tag type inference (default: 100).
             tag_type_hints: Explicit SAM-style type hints for tags (e.g., ["pt:i", "ML:B:C", "FZ:B:S"]). Supported forms: TAG:TYPE, TAG:B, or TAG:B:SUBTYPE where TYPE is one of A, c, C, s, S, i, I, f, Z, H and SUBTYPE is one of c, C, s, S, i, I, f.
+            use_zero_based: If True, register 0-based half-open coordinates. If False, 1-based closed. If None (default), uses the global configuration `datafusion.bio.coordinate_system_zero_based`.
         !!! note
             CRAM reader uses **1-based** coordinate system for the `start`, `end`, `mate_start`, `mate_end` columns.
 
@@ -1128,6 +1153,7 @@ class SQL:
             infer_tag_types=infer_tag_types,
             infer_tag_sample_size=infer_tag_sample_size,
             tag_type_hints=tag_type_hints,
+            zero_based=_resolve_zero_based(use_zero_based),
         )
         read_options = ReadOptions(cram_read_options=cram_read_options)
         _register_named_table(ctx, path, name, InputFormat.Cram, read_options)

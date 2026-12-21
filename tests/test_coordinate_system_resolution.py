@@ -413,7 +413,8 @@ def test_vcf_path_resolution_uses_reader_default(global_zero_based, path, expect
 
 
 def test_registered_vcf_table_with_same_path(check_mode, adjacent_vcf):
-    pb.register_vcf(adjacent_vcf, "adjacent_vcf_table")
+    # a VCF path is read 0-based, so register 0-based to compare like with like
+    pb.register_vcf(adjacent_vcf, "adjacent_vcf_table", use_zero_based=True)
     outcome, coord_warnings, message = run_overlap("adjacent_vcf_table", adjacent_vcf)
     assert outcome == 2, message
     assert not coord_warnings, coord_warnings
