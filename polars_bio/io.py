@@ -81,6 +81,7 @@ from .predicate_translator import (
     STO_STRING_COLUMNS,
     VCF_STRING_COLUMNS,
     VCF_UINT32_COLUMNS,
+    _quote_ident,
 )
 
 logger = logging.getLogger(__name__)
@@ -245,12 +246,6 @@ SCHEMAS = {
         "blockStarts",
     ],
 }
-
-
-def _quote_sql_identifier(identifier: str) -> str:
-    """Quote a SQL identifier for DataFusion SQL text."""
-    escaped = str(identifier).replace('"', '""')
-    return f'"{escaped}"'
 
 
 def _normalize_bigbed_schema_mode(schema: str) -> str:
@@ -4779,7 +4774,7 @@ def _apply_combined_pushdown_via_sql(
             )
 
     # Construct optimized SQL query
-    quoted_table = _quote_sql_identifier(table_name)
+    quoted_table = _quote_ident(table_name)
     if where_clause:
         sql = f"SELECT {select_clause} FROM {quoted_table} WHERE {where_clause}"
     else:
@@ -5603,7 +5598,6 @@ class AnnotationLazyFrameWrapper:
             "view_prefix": "_pb_gtf_proj_",
         },
     }
-    _PRESERVE_DEFERRED_PREDICATE = object()
 
     def __init__(
         self,
@@ -5614,6 +5608,7 @@ class AnnotationLazyFrameWrapper:
         predicate_pushdown: bool = True,
         format_type: str = "gff",
         deferred_predicate: Optional[pl.Expr] = None,
+        source_projected: bool = False,
     ):
         self._base_lf = base_lf
         self._file_path = file_path
@@ -5623,37 +5618,28 @@ class AnnotationLazyFrameWrapper:
         self._format_type = format_type
         self._config = self._FORMAT_CONFIG[format_type]
         self._deferred_predicate = deferred_predicate
+        self._source_projected = source_projected
 
-    def _make_wrapper(
-        self,
-        base_lf,
-        projection_pushdown=None,
-        predicate_pushdown=None,
-        deferred_predicate=_PRESERVE_DEFERRED_PREDICATE,
-    ):
+    def _make_wrapper(self, base_lf, *, deferred_predicate, source_projected=None):
         """Create a new wrapper of the same concrete type."""
         return type(self)(
             base_lf,
             self._file_path,
             self._read_options,
-            (
-                projection_pushdown
-                if projection_pushdown is not None
-                else self._projection_pushdown
-            ),
-            (
-                predicate_pushdown
-                if predicate_pushdown is not None
-                else self._predicate_pushdown
-            ),
-            (
-                self._deferred_predicate
-                if deferred_predicate is self._PRESERVE_DEFERRED_PREDICATE
-                else deferred_predicate
-            ),
+            self._projection_pushdown,
+            self._predicate_pushdown,
+            deferred_predicate,
+            self._source_projected if source_projected is None else source_projected,
         )
 
     def select(self, exprs):
+        # Resolve virtual attribute columns at the source projection. Once a
+        # projection exists, rebuilding the scan would discard earlier steps.
+        if self._source_projected:
+            return self._make_wrapper(
+                self._base_lf.select(exprs), deferred_predicate=None
+            )
+
         # Source columns the projection needs (root names, NOT output names).
         # An aliased/computed expression like (pl.col("start") + 1).alias("s1")
         # needs the SOURCE column "start"; the alias/computation is applied
@@ -5774,14 +5760,16 @@ class AnnotationLazyFrameWrapper:
             )
             if datafusion_columns:
                 select_exprs = [
-                    query_df.parse_sql_expr(f'"{c}"') for c in datafusion_columns
+                    query_df.parse_sql_expr(_quote_ident(c)) for c in datafusion_columns
                 ]
                 query_df = query_df.select(*select_exprs)
 
+            # Later filters and narrower projections can still be pushed into
+            # the retained DataFusion plan without registering a new scan.
             new_lf = _lazy_scan(
                 query_df,
-                False,
-                False,
+                self._projection_pushdown,
+                self._predicate_pushdown,
                 table.name,
                 input_fmt,
                 self._file_path,
@@ -5796,11 +5784,17 @@ class AnnotationLazyFrameWrapper:
             # expressions resolve correctly (the scan above only pruned columns).
             new_lf = new_lf.select(exprs)
             return self._make_wrapper(
-                new_lf, projection_pushdown=False, deferred_predicate=None
+                new_lf,
+                deferred_predicate=None,
+                source_projected=True,
             )
 
         # Otherwise delegate to Polars
-        return self._make_wrapper(self._base_lf.select(exprs))
+        return self._make_wrapper(
+            self._base_lf.select(exprs),
+            deferred_predicate=None,
+            source_projected=True,
+        )
 
     def filter(self, *predicates):
         if not predicates:
@@ -5808,6 +5802,10 @@ class AnnotationLazyFrameWrapper:
         pred = predicates[0]
         for p in predicates[1:]:
             pred = pred & p
+        if self._source_projected:
+            return self._make_wrapper(
+                self._base_lf.filter(pred), deferred_predicate=None
+            )
         deferred_predicate = (
             pred
             if self._deferred_predicate is None
@@ -5838,6 +5836,7 @@ class GffLazyFrameWrapper(AnnotationLazyFrameWrapper):
         projection_pushdown=True,
         predicate_pushdown=True,
         deferred_predicate=None,
+        source_projected=False,
     ):
         super().__init__(
             base_lf,
@@ -5847,6 +5846,7 @@ class GffLazyFrameWrapper(AnnotationLazyFrameWrapper):
             predicate_pushdown,
             "gff",
             deferred_predicate,
+            source_projected,
         )
 
 
@@ -5859,6 +5859,7 @@ class GtfLazyFrameWrapper(AnnotationLazyFrameWrapper):
         projection_pushdown=True,
         predicate_pushdown=True,
         deferred_predicate=None,
+        source_projected=False,
     ):
         super().__init__(
             base_lf,
@@ -5868,4 +5869,5 @@ class GtfLazyFrameWrapper(AnnotationLazyFrameWrapper):
             predicate_pushdown,
             "gtf",
             deferred_predicate,
+            source_projected,
         )

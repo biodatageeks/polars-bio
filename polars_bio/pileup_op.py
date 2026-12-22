@@ -8,6 +8,7 @@ from ._metadata import set_coordinate_system
 from ._progress import row_progress_bar
 from .context import _resolve_zero_based, ctx
 from .logging import logger
+from .predicate_translator import _quote_ident
 
 try:
     import pandas as pd
@@ -163,7 +164,8 @@ class PileupOperations:
                 if requested_cols:
                     try:
                         select_exprs = [
-                            query_df.parse_sql_expr(f'"{c}"') for c in requested_cols
+                            query_df.parse_sql_expr(_quote_ident(c))
+                            for c in requested_cols
                         ]
                         query_df = query_df.select(*select_exprs)
                         projection_applied = True
