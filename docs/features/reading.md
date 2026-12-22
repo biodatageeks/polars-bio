@@ -886,6 +886,34 @@ format_fields = vcf_schema.filter(pl.col("field_type") == "FORMAT")
 
 polars-bio supports both **0-based half-open** and **1-based closed** coordinate systems for genomic ranges operations. By **default**, it uses **1-based closed** coordinates, which is the native format for VCF, GFF, and SAM/BAM files.
 
+### Tables registered for SQL
+
+The `register_*` functions follow the same setting as `scan_*` and `read_*`, so
+`pb.sql` returns the same `start` values as a scan of the same file. Pass
+`use_zero_based=True` or `False` to override the global setting
+(`datafusion.bio.coordinate_system_zero_based`) for one table. The registered
+table records the coordinate system it uses, which range operations read when
+you pass the table name. A bare VCF/BCF path passed to a range operation is
+still read **0-based** (see the table below), so pairing it with a table
+registered with the defaults raises `CoordinateSystemMismatchError`; register
+that table with `use_zero_based=True`, or pass a `scan_*` frame instead of the
+path.
+
+```python
+import polars_bio as pb
+
+pb.register_vcf("variants.vcf", "variants")  # 1-based closed by default
+pb.register_vcf("variants.vcf", "variants_0", use_zero_based=True)  # 0-based half-open
+pb.sql('SELECT chrom, start, "end" FROM variants').collect()
+```
+
+!!! warning "Changed after 0.38.0"
+    Up to 0.38.0, `register_vcf`, `register_bcf`, `register_gff`, `register_gtf`,
+    `register_bed`, `register_bam`, `register_sam` and `register_cram` ignored
+    the global setting and always registered **0-based** starts, and
+    `register_pairs` always registered 1-based positions. Queries that relied on
+    the old 0-based starts need `use_zero_based=True`.
+
 ### Migrating from 0.36.2 to 0.37.0
 
 The coordinate-safety changes planned for **0.37.0** make missing coordinate
