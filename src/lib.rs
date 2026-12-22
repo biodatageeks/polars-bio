@@ -25,13 +25,13 @@ mod utils;
 mod write;
 
 use std::string::ToString;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use datafusion::arrow::array::RecordBatchReader;
 use datafusion::arrow::ffi_stream::ArrowArrayStreamReader;
 use datafusion::arrow::pyarrow::PyArrowType;
 use datafusion::dataframe::DataFrame;
-use datafusion::datasource::MemTable;
+use datafusion::datasource::{MemTable, TableProvider};
 use datafusion::physical_plan::ExecutionPlanProperties;
 use datafusion_bio_format_core::object_storage::ObjectStorageOptions;
 use datafusion_bio_format_vcf::table_provider::describe_fields;
@@ -62,8 +62,10 @@ const LEFT_TABLE: &str = "s1";
 const RIGHT_TABLE: &str = "s2";
 const DEFAULT_COLUMN_NAMES: [&str; 3] = ["contig", "start", "end"];
 
-/// Deregister the reusable `s1`/`s2` range-operation tables, dropping whatever
-/// was registered by a previous call.
+/// Deregister the given range-operation input tables before they are
+/// registered again. A call without names reuses the fixed `s1`/`s2`, so this
+/// drops whatever a previous call registered there. Calls from Python pass
+/// fresh names; `release_range_tables` takes their tables out when they end.
 ///
 /// MUST be called while the GIL is held. The dropped tables may hold Arrow
 /// batches whose buffers are owned by Python (imported over the Arrow C Data
@@ -72,14 +74,48 @@ const DEFAULT_COLUMN_NAMES: [&str; 3] = ["contig", "start", "end"];
 /// of letting the re-registration drop them inside a `py.detach` block on a
 /// GIL-free worker thread — is what prevents the issue #395 segfault, while
 /// keeping the batches themselves zero-copy.
-fn deregister_range_tables(py_ctx: &PyBioSessionContext) {
+fn deregister_range_tables(py_ctx: &PyBioSessionContext, left_table: &str, right_table: &str) {
     let ctx = &py_ctx.ctx;
-    let _ = ctx.deregister_table(LEFT_TABLE);
-    let _ = ctx.deregister_table(RIGHT_TABLE);
+    let _ = ctx.deregister_table(left_table);
+    let _ = ctx.deregister_table(right_table);
+}
+
+/// Input tables of finished range executions. They are taken out of the
+/// session as soon as the execution ends, so a table that the user registers
+/// later under the same name is never touched. The providers themselves are
+/// kept until the next execution: aborted DataFusion tasks may still hold
+/// their Python-owned batches, and the last reference must be dropped under
+/// the GIL (issue #395).
+static RELEASED_RANGE_TABLES: Mutex<Vec<Arc<dyn TableProvider>>> = Mutex::new(Vec::new());
+
+/// Deregister the input tables of a finished range execution and keep
+/// their providers until `drop_released_range_tables`. Called with the GIL.
+#[pyfunction]
+fn release_range_tables(py_ctx: &PyBioSessionContext, table_names: Vec<String>) {
+    let mut released = RELEASED_RANGE_TABLES.lock().unwrap();
+    for name in table_names {
+        if let Ok(Some(table)) = py_ctx.ctx.deregister_table(&name) {
+            released.push(table);
+        }
+    }
+}
+
+/// Drop the providers kept by `release_range_tables`. Called with the GIL.
+#[pyfunction]
+fn drop_released_range_tables() {
+    let released = std::mem::take(&mut *RELEASED_RANGE_TABLES.lock().unwrap());
+    drop(released);
+}
+
+/// Input table names of one range operation. Python passes names of its own:
+/// the providers resolve the names only when the plan is executed, so two
+/// plans run at once must not share `s1`/`s2`.
+fn range_table_names(table_names: Option<(String, String)>) -> (String, String) {
+    table_names.unwrap_or_else(|| (LEFT_TABLE.to_string(), RIGHT_TABLE.to_string()))
 }
 
 #[pyfunction]
-#[pyo3(signature = (py_ctx, df1, df2, range_options, limit=None))]
+#[pyo3(signature = (py_ctx, df1, df2, range_options, limit=None, table_names=None))]
 fn range_operation_frame(
     py: Python<'_>,
     py_ctx: &PyBioSessionContext,
@@ -87,7 +123,9 @@ fn range_operation_frame(
     df2: PyArrowType<ArrowArrayStreamReader>,
     range_options: RangeOptions,
     limit: Option<usize>,
+    table_names: Option<(String, String)>,
 ) -> PyResult<PyDataFrame> {
+    let (left_table, right_table) = range_table_names(table_names);
     // Consume Arrow streams WITH GIL held to avoid segfault.
     // Arrow FFI streams exported from Python may require GIL access for callbacks.
     let schema1 = df1.0.schema();
@@ -110,35 +148,23 @@ fn range_operation_frame(
     // registration inside `py.detach` then has nothing left to drop off-GIL. This
     // keeps the imported batches zero-copy: the only unsafe moment is the *drop*,
     // which we now always perform here under the GIL.
-    deregister_range_tables(py_ctx);
+    deregister_range_tables(py_ctx, &left_table, &right_table);
 
     // Now release GIL for the actual computation (registration and join)
     #[allow(clippy::useless_conversion)]
     py.detach(|| {
         let rt = Runtime::new()?;
         let ctx = &py_ctx.ctx;
-        register_frame_from_batches(py_ctx, batches1, schema1, LEFT_TABLE.to_string());
-        register_frame_from_batches(py_ctx, batches2, schema2, RIGHT_TABLE.to_string());
+        register_frame_from_batches(py_ctx, batches1, schema1, left_table.clone());
+        register_frame_from_batches(py_ctx, batches2, schema2, right_table.clone());
         match limit {
             Some(l) => Ok(PyDataFrame::new(
-                do_range_operation(
-                    ctx,
-                    &rt,
-                    range_options,
-                    LEFT_TABLE.to_string(),
-                    RIGHT_TABLE.to_string(),
-                )
-                .limit(0, Some(l))
-                .map_err(|e| PyValueError::new_err(e.to_string()))?,
+                do_range_operation(ctx, &rt, range_options, left_table, right_table)
+                    .limit(0, Some(l))
+                    .map_err(|e| PyValueError::new_err(e.to_string()))?,
             )),
             _ => {
-                let df = do_range_operation(
-                    ctx,
-                    &rt,
-                    range_options,
-                    LEFT_TABLE.to_string(),
-                    RIGHT_TABLE.to_string(),
-                );
+                let df = do_range_operation(ctx, &rt, range_options, left_table, right_table);
                 let py_df = PyDataFrame::new(df);
                 Ok(py_df)
             },
@@ -154,7 +180,7 @@ fn range_operation_frame(
 /// are consumed with GIL held (required for Arrow FFI export), but all
 /// subsequent batch processing happens in pure Rust without GIL.
 #[pyfunction]
-#[pyo3(signature = (py_ctx, stream1, stream2, schema1, schema2, range_options, limit=None))]
+#[pyo3(signature = (py_ctx, stream1, stream2, schema1, schema2, range_options, limit=None, table_names=None))]
 #[allow(clippy::too_many_arguments)]
 fn range_operation_lazy(
     py: Python<'_>,
@@ -165,7 +191,9 @@ fn range_operation_lazy(
     schema2: PyArrowType<arrow::datatypes::Schema>,
     range_options: RangeOptions,
     limit: Option<usize>,
+    table_names: Option<(String, String)>,
 ) -> PyResult<PyDataFrame> {
+    let (left_table, right_table) = range_table_names(table_names);
     let schema1 = Arc::new(schema1.0);
     let schema2 = Arc::new(schema2.0);
 
@@ -178,7 +206,7 @@ fn range_operation_lazy(
     // dropping them inside the `py.detach` below (on a GIL-free worker thread) runs
     // `_PyObject_Free` off-GIL and segfaults. Deregistering here removes them under
     // the GIL, so the registration inside `py.detach` has nothing left to drop.
-    deregister_range_tables(py_ctx);
+    deregister_range_tables(py_ctx, &left_table, &right_table);
 
     // Release GIL for the actual computation (registration and join)
     // The Arrow C Streams have been extracted - no more Python interaction needed
@@ -186,29 +214,17 @@ fn range_operation_lazy(
         let rt = Runtime::new().map_err(|e| PyValueError::new_err(e.to_string()))?;
         let ctx = &py_ctx.ctx;
 
-        register_frame_from_arrow_stream(py_ctx, reader1, schema1, LEFT_TABLE.to_string());
-        register_frame_from_arrow_stream(py_ctx, reader2, schema2, RIGHT_TABLE.to_string());
+        register_frame_from_arrow_stream(py_ctx, reader1, schema1, left_table.clone());
+        register_frame_from_arrow_stream(py_ctx, reader2, schema2, right_table.clone());
 
         match limit {
             Some(l) => Ok(PyDataFrame::new(
-                do_range_operation(
-                    ctx,
-                    &rt,
-                    range_options,
-                    LEFT_TABLE.to_string(),
-                    RIGHT_TABLE.to_string(),
-                )
-                .limit(0, Some(l))
-                .map_err(|e| PyValueError::new_err(e.to_string()))?,
+                do_range_operation(ctx, &rt, range_options, left_table, right_table)
+                    .limit(0, Some(l))
+                    .map_err(|e| PyValueError::new_err(e.to_string()))?,
             )),
             _ => {
-                let df = do_range_operation(
-                    ctx,
-                    &rt,
-                    range_options,
-                    LEFT_TABLE.to_string(),
-                    RIGHT_TABLE.to_string(),
-                );
+                let df = do_range_operation(ctx, &rt, range_options, left_table, right_table);
                 Ok(PyDataFrame::new(df))
             },
         }
@@ -216,7 +232,7 @@ fn range_operation_lazy(
 }
 
 #[pyfunction]
-#[pyo3(signature = (py_ctx, df_path_or_table1, df_path_or_table2, range_options, read_options1=None, read_options2=None, limit=None))]
+#[pyo3(signature = (py_ctx, df_path_or_table1, df_path_or_table2, range_options, read_options1=None, read_options2=None, limit=None, table_names=None))]
 #[allow(clippy::too_many_arguments)]
 fn range_operation_scan(
     py: Python<'_>,
@@ -227,33 +243,25 @@ fn range_operation_scan(
     read_options1: Option<ReadOptions>,
     read_options2: Option<ReadOptions>,
     limit: Option<usize>,
+    table_names: Option<(String, String)>,
 ) -> PyResult<PyDataFrame> {
+    let (left_table, right_table) = range_table_names(table_names);
     // Drop any previously-registered s1/s2 tables while the GIL is held (issue #395).
     // File-path overlaps re-register s1/s2 inside the `py.detach` below (via
     // `maybe_register_table` -> `register_table` -> `deregister_table`). If the
     // previous call was an eager DataFrame overlap, those names still hold
     // Python-owned Arrow batches, and dropping them off-GIL there hits the same
     // `_PyObject_Free` hazard. Deregistering here under the GIL closes that path.
-    deregister_range_tables(py_ctx);
+    deregister_range_tables(py_ctx, &left_table, &right_table);
 
     #[allow(clippy::useless_conversion)]
     py.detach(|| {
         let rt = Runtime::new()?;
         let ctx = &py_ctx.ctx;
-        let left_table = maybe_register_table(
-            df_path_or_table1,
-            &LEFT_TABLE.to_string(),
-            read_options1,
-            ctx,
-            &rt,
-        );
-        let right_table = maybe_register_table(
-            df_path_or_table2,
-            &RIGHT_TABLE.to_string(),
-            read_options2,
-            ctx,
-            &rt,
-        );
+        let left_table =
+            maybe_register_table(df_path_or_table1, &left_table, read_options1, ctx, &rt);
+        let right_table =
+            maybe_register_table(df_path_or_table2, &right_table, read_options2, ctx, &rt);
         match limit {
             Some(l) => Ok(PyDataFrame::new(
                 do_range_operation(ctx, &rt, range_options, left_table, right_table)
@@ -286,27 +294,7 @@ fn py_register_table(
         let rt = Runtime::new()?;
         let ctx = &py_ctx.ctx;
 
-        let table_name = match name {
-            Some(name) => name,
-            None if input_format == InputFormat::Cool => {
-                // Cooler URIs address a group inside the file
-                // (contacts.mcool::/resolutions/10000): derive the default
-                // table name from the file component, stripping the whole
-                // .mcool/.cool suffix so the name is SQL-usable (the generic
-                // path would yield "10000" or "contacts_m").
-                cooler_default_table_name(&path)
-            },
-            None => {
-                let path = path.to_lowercase();
-                let extension = format!(".{input_format}").to_lowercase();
-                path.rsplit('/')
-                    .next()
-                    .unwrap()
-                    .replace(&extension, "")
-                    .replace(".", "_")
-                    .replace("-", "_")
-            },
-        };
+        let table_name = name.unwrap_or_else(|| default_table_name(&path, &input_format));
         rt.block_on(register_table(
             ctx,
             &path,
@@ -336,6 +324,31 @@ fn py_register_table(
             },
         }
     })
+}
+
+/// The name under which `py_register_table` registers a path without a name.
+#[pyfunction]
+fn py_default_table_name(path: String, input_format: InputFormat) -> String {
+    default_table_name(&path, &input_format)
+}
+
+fn default_table_name(path: &str, input_format: &InputFormat) -> String {
+    if *input_format == InputFormat::Cool {
+        // Cooler URIs address a group inside the file
+        // (contacts.mcool::/resolutions/10000): derive the default
+        // table name from the file component, stripping the whole
+        // .mcool/.cool suffix so the name is SQL-usable (the generic
+        // path would yield "10000" or "contacts_m").
+        return cooler_default_table_name(path);
+    }
+    let path = path.to_lowercase();
+    let extension = format!(".{input_format}").to_lowercase();
+    path.rsplit('/')
+        .next()
+        .unwrap()
+        .replace(&extension, "")
+        .replace(".", "_")
+        .replace("-", "_")
 }
 
 fn cooler_default_table_name(path: &str) -> String {
@@ -1530,7 +1543,10 @@ fn polars_bio(_py: Python, m: &Bound<PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(range_operation_frame, m)?)?;
     m.add_function(wrap_pyfunction!(range_operation_lazy, m)?)?;
     m.add_function(wrap_pyfunction!(range_operation_scan, m)?)?;
+    m.add_function(wrap_pyfunction!(release_range_tables, m)?)?;
+    m.add_function(wrap_pyfunction!(drop_released_range_tables, m)?)?;
     m.add_function(wrap_pyfunction!(py_register_table, m)?)?;
+    m.add_function(wrap_pyfunction!(py_default_table_name, m)?)?;
     m.add_function(wrap_pyfunction!(py_debug_arrow_stream_partition_count, m)?)?;
     m.add_function(wrap_pyfunction!(py_read_table, m)?)?;
     m.add_class::<PyPgenMatrixReader>()?;
