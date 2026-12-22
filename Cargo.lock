@@ -1680,6 +1680,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "datafusion-bio-format-genbank"
+version = "1.17.3"
+source = "git+https://github.com/biodatageeks/datafusion-bio-formats.git?tag=v1.17.3#27d9231cc0a11f2d3a32ba6498a723ec6a356757"
+dependencies = [
+ "async-stream",
+ "async-trait",
+ "datafusion",
+ "datafusion-bio-format-core",
+ "indexmap",
+ "noodles-bgzf",
+ "tokio",
+ "tokio-util",
+]
+
+[[package]]
 name = "datafusion-bio-format-gff"
 version = "1.17.3"
 source = "git+https://github.com/biodatageeks/datafusion-bio-formats.git?tag=v1.17.3#27d9231cc0a11f2d3a32ba6498a723ec6a356757"
@@ -5719,6 +5734,7 @@ dependencies = [
  "datafusion-bio-format-fasta",
  "datafusion-bio-format-fastq",
  "datafusion-bio-format-foldcomp",
+ "datafusion-bio-format-genbank",
  "datafusion-bio-format-gff",
  "datafusion-bio-format-gtf",
  "datafusion-bio-format-msa",
