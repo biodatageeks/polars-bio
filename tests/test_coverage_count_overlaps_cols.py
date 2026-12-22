@@ -362,3 +362,27 @@ def test_sweep_line_preserves_quoted_column_names():
         (1200, 2),
         (9100, 0),
     ]
+
+
+def test_sweep_line_count_collision_on_first_input():
+    genes, peaks = _disjoint_frames(zero_based=True)
+    with pytest.raises(ValueError, match="df1.*'count'"):
+        pb.count_overlaps(
+            genes.rename({"cds_start": "count"}),
+            peaks,
+            cols1=["chrom_a", "count", "cds_end"],
+            cols2=["chrom_b", "peak_start", "peak_end"],
+            naive_query=False,
+        )
+
+
+def test_sweep_line_count_on_second_input_keeps_result_name():
+    genes, peaks = _disjoint_frames(zero_based=True)
+    result = pb.count_overlaps(
+        genes,
+        peaks.rename({"peak_start": "count"}),
+        cols1=["chrom_a", "cds_start", "cds_end"],
+        cols2=["chrom_b", "count", "peak_end"],
+        naive_query=False,
+    ).collect()
+    assert result.sort(["chrom_a", "cds_start"])["count"].to_list() == [2, 0, 1]

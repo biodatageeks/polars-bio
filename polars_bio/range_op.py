@@ -22,6 +22,7 @@ from .logging import logger
 from .range_op_helpers import (
     _set_result_metadata,
     _validate_input_formats,
+    _validate_metric_name,
     _validate_overlap_input,
     range_operation,
 )
@@ -481,6 +482,7 @@ class IntervalOperations:
             **polars.LazyFrame** or polars.DataFrame or pandas.DataFrame of the overlapping intervals.
 
         Raises:
+            ValueError: If df1 already contains a column named `count`.
             MissingCoordinateSystemError: If one tagged input is paired with an input whose
                 coordinate system is unknown (in any mode), or if any input's system is unknown
                 while strict checking is enabled
@@ -553,11 +555,14 @@ class IntervalOperations:
         df1 = read_df_to_datafusion(my_ctx, df1)
         df2 = read_df_to_datafusion(my_ctx, df2)
 
-        curr_cols = set(df1.schema().names) | set(df2.schema().names)
+        # Only df1 contributes result columns. Keep the public metric name
+        # stable even when df2 uses it as an interval column.
+        first_columns = df1.schema().names
+        _validate_metric_name(first_columns, "count")
+        curr_cols = set(first_columns) | set(df2.schema().names)
         s1start_s2end = prevent_column_collision("s1starts2end", curr_cols)
         s1end_s2start = prevent_column_collision("s1ends2start", curr_cols)
         contig = prevent_column_collision("contig", curr_cols)
-        count = prevent_column_collision("count", curr_cols)
         starts = prevent_column_collision("starts", curr_cols)
         ends = prevent_column_collision("ends", curr_cols)
         is_s1 = prevent_column_collision("is_s1", curr_cols)
@@ -632,7 +637,7 @@ class IntervalOperations:
                     _quote_col(s1start_s2end).alias(cols1[2] + suff),
                 ]
                 + on_col_exprs
-                + [(_quote_col(starts) - _quote_col(ends)).alias(count)]
+                + [(_quote_col(starts) - _quote_col(ends)).alias("count")]
             )
         )
 
