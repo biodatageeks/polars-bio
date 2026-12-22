@@ -168,6 +168,14 @@ def _lazyframe_to_dataframe(
     return df.collect()
 
 
+def _validate_metric_name(columns, metric: str) -> None:
+    if metric in columns:
+        raise ValueError(
+            f"df1 already contains a column named '{metric}'. "
+            "Rename it before computing the new result."
+        )
+
+
 def range_operation(
     df1: Union[str, pl.DataFrame, pl.LazyFrame, "pd.DataFrame", "GffLazyFrameWrapper"],
     df2: Union[str, pl.DataFrame, pl.LazyFrame, "pd.DataFrame", "GffLazyFrameWrapper"],
@@ -189,6 +197,14 @@ def range_operation(
         if isinstance(df2, pl.LazyFrame) or hasattr(df2, "_base_lf"):
             df2 = _lazyframe_to_dataframe(df2)
 
+    # The native provider appends a fixed field to the second input (the
+    # caller's df1). A duplicate field would panic during plan construction.
+    metric = None
+    if range_options.range_op == RangeOp.CountOverlapsNaive:
+        metric = "count"
+    elif range_options.range_op == RangeOp.Coverage:
+        metric = "coverage"
+
     if isinstance(df1, str) and isinstance(df2, str):
         supported_exts = {".parquet", ".csv", ".bed", ".vcf", ".bcf"}
         ext1 = path_format_suffix(df1)
@@ -199,28 +215,11 @@ def range_operation(
         assert (
             ext2 in supported_exts or ext2 is None
         ), "Dataframe2 must be a Parquet, BED, CSV, VCF or BCF file"
-        # use suffixes to avoid column name conflicts
 
-        if range_options.range_op == RangeOp.CountOverlapsNaive:
-            # add count column to the schema (Int64 to match engine)
-            # Note: Use df2's schema because range_op.py swaps df1/df2 for these operations,
-            # and the Rust code iterates over right_table (which is df2 here) and returns its rows
-            merged_schema = pl.Schema(
-                {
-                    **_get_schema(df2, ctx, None, read_options2),
-                    **{"count": pl.Int64},
-                }
-            )
-        elif range_options.range_op == RangeOp.Coverage:
-            # add coverage column to the schema (Int64 to match engine)
-            # Note: Use df2's schema because range_op.py swaps df1/df2 for these operations,
-            # and the Rust code iterates over right_table (which is df2 here) and returns its rows
-            merged_schema = pl.Schema(
-                {
-                    **_get_schema(df2, ctx, None, read_options2),
-                    **{"coverage": pl.Int64},
-                }
-            )
+        if metric is not None:
+            output_schema = _get_schema(df2, ctx, None, read_options2)
+            _validate_metric_name(output_schema, metric)
+            merged_schema = pl.Schema({**output_schema, metric: pl.Int64})
         elif range_options.range_op == RangeOp.Merge:
             merged_schema = _generate_merge_schema(range_options.columns_1)
         elif range_options.range_op == RangeOp.Cluster:
@@ -312,10 +311,9 @@ def range_operation(
             df2_base_schema = _get_schema(df2, ctx, None, read_options2)
 
             # Generate schema based on operation type
-            if range_options.range_op == RangeOp.CountOverlapsNaive:
-                merged_schema = pl.Schema({**df2_base_schema, **{"count": pl.Int64}})
-            elif range_options.range_op == RangeOp.Coverage:
-                merged_schema = pl.Schema({**df2_base_schema, **{"coverage": pl.Int64}})
+            if metric is not None:
+                _validate_metric_name(df2_base_schema, metric)
+                merged_schema = pl.Schema({**df2_base_schema, metric: pl.Int64})
             elif range_options.range_op == RangeOp.Merge:
                 merged_schema = _generate_merge_schema(range_options.columns_1)
             elif range_options.range_op == RangeOp.Cluster:
@@ -354,6 +352,8 @@ def range_operation(
         else:
             # Note: LazyFrames and GffLazyFrameWrapper are already collected
             # at the start of range_operation() when output_type != "polars.LazyFrame"
+            if metric is not None and not isinstance(df2, str):
+                _validate_metric_name(df2.columns, metric)
             df1_reader = _df_to_reader(df1, range_options.columns_1[0])
             df2_reader = _df_to_reader(df2, range_options.columns_2[0])
             result = range_operation_frame(ctx, df1_reader, df2_reader, range_options)

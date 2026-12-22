@@ -137,6 +137,7 @@ def test_coverage_asymmetric_cols_shared_names(zero_based: bool, output_type: st
 
     res = res.sort("gene")
     assert res["gene"].to_list() == ["G1", "G2", "G3", "G4"]
+    assert res.select(cols1).rows() == genes.select(cols1).rows()
     assert res["coverage"].to_list() == expected
 
 
@@ -199,9 +200,12 @@ def test_count_overlaps_asymmetric_cols_shared_names(
 
 @pytest.mark.parametrize("input_kind", ["polars_df", "polars_lf", "pandas_df"])
 @pytest.mark.parametrize("output_type", ["polars.DataFrame", "polars.LazyFrame"])
-def test_disjoint_column_names_across_frame_types(input_kind: str, output_type: str):
+@pytest.mark.parametrize("zero_based", [True, False])
+def test_disjoint_column_names_across_frame_types(
+    input_kind: str, output_type: str, zero_based: bool
+):
     """coverage() and count_overlaps() must work when df1 and df2 have completely disjoint interval column names."""
-    df1, df2 = _disjoint_frames(zero_based=True)
+    df1, df2 = _disjoint_frames(zero_based)
     cols1 = ["chrom_a", "cds_start", "cds_end"]
     cols2 = ["chrom_b", "peak_start", "peak_end"]
 
@@ -209,15 +213,16 @@ def test_disjoint_column_names_across_frame_types(input_kind: str, output_type: 
         in1, in2 = df1.lazy(), df2.lazy()
     elif input_kind == "pandas_df":
         in1, in2 = df1.to_pandas(), df2.to_pandas()
-        in1.attrs["coordinate_system_zero_based"] = True
-        in2.attrs["coordinate_system_zero_based"] = True
+        in1.attrs["coordinate_system_zero_based"] = zero_based
+        in2.attrs["coordinate_system_zero_based"] = zero_based
     else:
         in1, in2 = df1, df2
 
     cov = pb.coverage(in1, in2, cols1=cols1, cols2=cols2, output_type=output_type)
     if isinstance(cov, pl.LazyFrame):
         cov = cov.collect()
-    assert cov.sort("gene")["coverage"].to_list() == [400, 0, 150]
+    expected = [400, 0, 150] if zero_based else [402, 0, 151]
+    assert cov.sort("gene")["coverage"].to_list() == expected
 
     for naive_query in (True, False):
         cnt = pb.count_overlaps(
@@ -297,3 +302,63 @@ def test_disjoint_column_names_parquet_paths_and_polars_ext(tmp_path):
     assert lf1.pb.count_overlaps(
         lf2, cols1=cols1, cols2=cols2, naive_query=False
     ).collect().sort(["chrom_a", "cds_start"])["count"].to_list() == [2, 0, 1]
+
+
+@pytest.mark.parametrize(
+    "operation,metric", [(pb.count_overlaps, "count"), (pb.coverage, "coverage")]
+)
+@pytest.mark.parametrize("output_type", ["polars.DataFrame", "polars.LazyFrame"])
+@pytest.mark.parametrize("source", ["frame", "parquet"])
+def test_metric_name_collision(operation, metric, output_type, source, tmp_path):
+    genes, peaks = _disjoint_frames(zero_based=True)
+    genes = genes.rename({"cds_start": metric})
+    if source == "parquet":
+        paths = [str(tmp_path / name) for name in ("genes.parquet", "peaks.parquet")]
+        genes.write_parquet(paths[0])
+        peaks.write_parquet(paths[1])
+        genes, peaks = paths
+
+    with pytest.raises(ValueError, match=f"df1.*'{metric}'"):
+        operation(
+            genes,
+            peaks,
+            cols1=["chrom_a", metric, "cds_end"],
+            cols2=["chrom_b", "peak_start", "peak_end"],
+            output_type=output_type,
+        )
+
+
+@pytest.mark.parametrize(
+    "operation,metric", [(pb.count_overlaps, "count"), (pb.coverage, "coverage")]
+)
+def test_metric_name_on_indexed_input_is_allowed(operation, metric):
+    genes, peaks = _disjoint_frames(zero_based=True)
+    result = (
+        operation(
+            genes,
+            peaks.rename({"peak_start": metric}),
+            cols1=["chrom_a", "cds_start", "cds_end"],
+            cols2=["chrom_b", metric, "peak_end"],
+        )
+        .collect()
+        .sort("gene")
+    )
+    assert result[metric].to_list() == (
+        [2, 0, 1] if metric == "count" else [400, 0, 150]
+    )
+
+
+def test_sweep_line_preserves_quoted_column_names():
+    genes, peaks = _disjoint_frames(zero_based=True)
+    result = pb.count_overlaps(
+        genes.rename({"cds_start": 'cds"Start'}),
+        peaks,
+        cols1=["chrom_a", 'cds"Start', "cds_end"],
+        cols2=["chrom_b", "peak_start", "peak_end"],
+        naive_query=False,
+    ).collect()
+    assert result.sort('cds"Start').select('cds"Start', "count").rows() == [
+        (300, 1),
+        (1200, 2),
+        (9100, 0),
+    ]
