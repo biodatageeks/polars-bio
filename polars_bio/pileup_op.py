@@ -193,31 +193,34 @@ class PileupOperations:
             # Stream batches
             df_stream = query_df.execute_stream()
             progress_bar = row_progress_bar()
-            remaining = int(n_rows) if n_rows is not None else None
+            try:
+                remaining = int(n_rows) if n_rows is not None else None
 
-            for batch in df_stream:
-                out = pl.DataFrame(batch.to_pyarrow())
+                for batch in df_stream:
+                    out = pl.DataFrame(batch.to_pyarrow())
 
-                # Client-side predicate filtering (source of truth)
-                if predicate is not None and needs_client_filter:
-                    out = out.filter(predicate)
+                    # Client-side predicate filtering (source of truth)
+                    if predicate is not None and needs_client_filter:
+                        out = out.filter(predicate)
 
-                # Client-side projection fallback
-                if with_columns is not None and not projection_applied:
-                    out = out.select(with_columns)
+                    # Client-side projection fallback
+                    if with_columns is not None and not projection_applied:
+                        out = out.select(with_columns)
 
-                if remaining is not None:
-                    if remaining <= 0:
-                        break
-                    if len(out) > remaining:
-                        out = out.head(remaining)
-                    remaining -= len(out)
+                    if remaining is not None:
+                        if remaining <= 0:
+                            break
+                        if len(out) > remaining:
+                            out = out.head(remaining)
+                        remaining -= len(out)
 
-                progress_bar.update(len(out))
-                yield out
+                    progress_bar.update(len(out))
+                    yield out
 
-                if remaining is not None and remaining <= 0:
-                    return
+                    if remaining is not None and remaining <= 0:
+                        return
+            finally:
+                progress_bar.close()
 
             # Clean up registered table to free memory
             try:
