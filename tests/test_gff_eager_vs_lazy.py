@@ -139,3 +139,56 @@ def test_gff_filter_after_projection_reaches_datafusion(monkeypatch):
     assert len(pushed_plans) == 1
     scan = next(line for line in pushed_plans[0].splitlines() if "TableScan" in line)
     assert "filters=[" in scan and 'chrom = Utf8("chr1")' in scan
+
+
+@pytest.mark.parametrize(
+    "scan,path,column,kind,expected",
+    [
+        (
+            pb.scan_gff,
+            "gff/gencode.v38.annotation.gff3",
+            "ID",
+            "gene",
+            "ENSG00000223972.5",
+        ),
+        (pb.scan_gtf, "gtf/test.gtf", "gene_id", "transcript", "ENSG00000111640.16"),
+    ],
+)
+@pytest.mark.parametrize("projection_pushdown", [True, False])
+def test_annotation_second_select_prunes_attributes(
+    monkeypatch, scan, path, column, kind, expected, projection_pushdown
+):
+    import polars_bio.pushdown as pushdown
+
+    plans = []
+    project = pushdown.apply_projection_pushdown
+
+    def spy(*args, **kwargs):
+        df, needs_client = project(*args, **kwargs)
+        plans.append(df.optimized_logical_plan().display_indent())
+        return df, needs_client
+
+    monkeypatch.setattr(pushdown, "apply_projection_pushdown", spy)
+    result = (
+        scan(f"{DATA_DIR}/io/{path}", projection_pushdown=projection_pushdown)
+        .select([column, "attributes", "type"])
+        .filter(pl.col("type") == kind)
+        .select(column)
+        .collect()
+    )
+
+    assert result.to_dict(as_series=False) == {column: [expected]}
+    if projection_pushdown:
+        assert len(plans) == 1
+        table_scan = next(line for line in plans[0].splitlines() if "TableScan" in line)
+        assert "attributes" not in table_scan
+        assert column in table_scan
+    else:
+        assert plans == []
+
+
+def test_gff_attribute_name_with_quote_is_a_literal_identifier(tmp_path):
+    path = tmp_path / "quoted.gff3"
+    path.write_text('##gff-version 3\nchr1\ttest\tgene\t1\t10\t.\t+\t.\ta"b=value\n')
+    result = pb.scan_gff(str(path)).select(['a"b', "chrom"]).select('a"b').collect()
+    assert result.to_dict(as_series=False) == {'a"b': ["value"]}

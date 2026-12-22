@@ -5748,15 +5748,16 @@ class AnnotationLazyFrameWrapper:
             )
             if datafusion_columns:
                 select_exprs = [
-                    query_df.parse_sql_expr(f'"{c}"') for c in datafusion_columns
+                    query_df.parse_sql_expr(_quote_sql_identifier(c))
+                    for c in datafusion_columns
                 ]
                 query_df = query_df.select(*select_exprs)
 
-            # Keep predicate pushdown on so a later filter (after this
-            # projection) still reaches DataFusion, e.g. an indexed region read.
+            # Later filters and narrower projections can still be pushed into
+            # the retained DataFusion plan without registering a new scan.
             new_lf = _lazy_scan(
                 query_df,
-                False,
+                self._projection_pushdown,
                 self._predicate_pushdown,
                 table.name,
                 input_fmt,
@@ -5773,7 +5774,6 @@ class AnnotationLazyFrameWrapper:
             new_lf = new_lf.select(exprs)
             return self._make_wrapper(
                 new_lf,
-                projection_pushdown=False,
                 deferred_predicate=None,
                 source_projected=True,
             )
