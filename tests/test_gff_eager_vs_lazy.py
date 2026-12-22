@@ -125,6 +125,7 @@ def test_gff_filter_after_projection_reaches_datafusion(monkeypatch):
         pushed_plans.append(query_df.optimized_logical_plan().display_indent())
         return query_df, needs_client
 
+    # The scan callback imports this helper from pushdown at execution time.
     monkeypatch.setattr(pushdown, "apply_predicate_pushdown", spy)
     ids = (
         pb.scan_gff(f"{DATA_DIR}/io/gff/multi_chrom.gff3.gz")
@@ -168,6 +169,7 @@ def test_annotation_second_select_prunes_attributes(
         plans.append(df.optimized_logical_plan().display_indent())
         return df, needs_client
 
+    # The scan callback imports this helper from pushdown at execution time.
     monkeypatch.setattr(pushdown, "apply_projection_pushdown", spy)
     result = (
         scan(f"{DATA_DIR}/io/{path}", projection_pushdown=projection_pushdown)
