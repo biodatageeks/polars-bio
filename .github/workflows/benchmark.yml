@@ -32,6 +32,9 @@ on:
         default: ''
         type: string
 
+permissions:
+  contents: read
+
 jobs:
   prepare:
     runs-on: ubuntu-latest
