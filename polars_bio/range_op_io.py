@@ -1,3 +1,4 @@
+import itertools
 import logging
 from typing import Callable, Iterator, Union
 
@@ -11,18 +12,35 @@ from polars_bio.polars_bio import (
     InputFormat,
     RangeOptions,
     ReadOptions,
+    drop_released_range_tables,
     py_read_table,
     py_register_table,
     range_operation_frame,
     range_operation_lazy,
     range_operation_scan,
+    release_range_tables,
 )
 
 from ._io_source import register_io_source
 from ._path_utils import path_format_suffix
 from ._progress import row_progress_bar
+from .io import _table_name_lock
 
 logger = logging.getLogger(__name__)
+
+# Numbers the input tables of each execution of a range operation.
+_RANGE_TABLE_COUNTER = itertools.count()
+
+
+def _unused_range_table_names(ctx: BioSessionContext) -> tuple[str, str]:
+    # Skip names that the user registered in the shared session: registering
+    # the inputs would otherwise replace the user's table.
+    while True:
+        n = next(_RANGE_TABLE_COUNTER)
+        table_names = (f"s1_{n}", f"s2_{n}")
+        if not any(ctx.table_exist(name) for name in table_names):
+            return table_names
+
 
 try:
     import pandas as pd
@@ -76,6 +94,26 @@ def range_lazy_scan(
         _n_rows: Union[int, None],
         _batch_size: Union[int, None],
     ) -> Iterator[pl.DataFrame]:
+        # The range providers resolve their input tables by name only when the
+        # plan is executed. Polars may run several of these sources at once
+        # (`pl.collect_all`, joins), so each execution registers its inputs
+        # under names of its own.
+        drop_released_range_tables()
+        table_names = _unused_range_table_names(ctx)
+        try:
+            yield from _run_range_source(
+                with_columns, predicate, _n_rows, _batch_size, table_names
+            )
+        finally:
+            release_range_tables(ctx, list(table_names))
+
+    def _run_range_source(
+        with_columns: Union[pl.Expr, None],
+        predicate: Union[pl.Expr, None],
+        _n_rows: Union[int, None],
+        _batch_size: Union[int, None],
+        table_names: tuple[str, str],
+    ) -> Iterator[pl.DataFrame]:
         # Extract projected columns if projection pushdown is enabled
         projected_columns = None
         if projection_pushdown and with_columns is not None:
@@ -113,6 +151,7 @@ def range_lazy_scan(
                 read_options1,
                 read_options2,
                 _n_rows,
+                table_names,
             )
         elif use_lazy_sources:
             assert lazy_sources is not None
@@ -128,6 +167,7 @@ def range_lazy_scan(
                 right_schema,
                 modified_range_options,
                 _n_rows,
+                table_names,
             )
         else:
             if reader_factory1 is None or reader_factory2 is None:
@@ -143,6 +183,7 @@ def range_lazy_scan(
                 reader2,
                 modified_range_options,
                 _n_rows,
+                table_names,
             )
 
         # Apply DataFusion-level projection if enabled
@@ -159,19 +200,22 @@ def range_lazy_scan(
         df_lazy.schema()
         df_stream = df_lazy.execute_stream()
         progress_bar = row_progress_bar()
-        for r in df_stream:
-            py_df = r.to_pyarrow()
-            df = pl.DataFrame(py_df)
-            # Handle predicate and column projection
-            if predicate is not None:
-                df = df.filter(predicate)
-            # Apply Python-level projection if DataFusion projection failed or projection pushdown is disabled
-            if with_columns is not None and (
-                not projection_pushdown or not datafusion_projection_applied
-            ):
-                df = df.select(with_columns)
-            progress_bar.update(len(df))
-            yield df
+        try:
+            for r in df_stream:
+                py_df = r.to_pyarrow()
+                df = pl.DataFrame(py_df)
+                # Handle predicate and column projection
+                if predicate is not None:
+                    df = df.filter(predicate)
+                # Apply Python-level projection if DataFusion projection failed or projection pushdown is disabled
+                if with_columns is not None and (
+                    not projection_pushdown or not datafusion_projection_applied
+                ):
+                    df = df.select(with_columns)
+                progress_bar.update(len(df))
+                yield df
+        finally:
+            progress_bar.close()
 
     return register_io_source(_range_source, schema=schema)
 
@@ -362,8 +406,9 @@ def _get_schema(
     elif ext == ".csv":
         df = pl.read_csv(path)
     elif ext in {".vcf", ".bcf"}:
-        table = py_register_table(ctx, path, None, InputFormat.Vcf, read_options)
-        df: DataFrame = py_read_table(ctx, table.name)
+        with _table_name_lock(path, None, InputFormat.Vcf):
+            table = py_register_table(ctx, path, None, InputFormat.Vcf, read_options)
+            df: DataFrame = py_read_table(ctx, table.name)
         arrow_schema = df.schema()
         empty_table = pa.Table.from_arrays(
             [pa.array([], type=field.type) for field in arrow_schema],

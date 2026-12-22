@@ -13,10 +13,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - polars-bio no longer sets the `polars_bio` logger to `WARNING` at import. Until `pb.set_loglevel()` is called, its records follow the application's logging configuration: an application whose root logger is at `INFO` or `DEBUG` now also receives polars-bio's own `INFO`/`DEBUG` records, and one without logging configuration still sees warnings only. Call `pb.set_loglevel("warning")` to keep the previous filtering.
 - Log records from the Rust dependency crates (DataFusion, `datafusion-bio-format-*`, `datafusion-bio-function-*`) are emitted under the `polars_bio` logger hierarchy, for example `polars_bio.datafusion_bio_function_ranges.physical_planner` instead of `datafusion_bio_function_ranges.physical_planner`. Logging configuration that addressed the old top-level logger names needs the `polars_bio.` prefix (#520).
+- `datafusion-bio-formats` moved to v1.17.2 and `datafusion-bio-function-*` to v0.27.4. The fixes below come with them.
 
 ### Fixed
 - `pb.set_loglevel()` now also filters log records from the Rust dependency crates. Since 0.37.0 those records went to top-level Python loggers outside the `polars_bio` hierarchy, so an application with its root logger at `INFO` or `DEBUG` still received the interval-join planner's `INFO` messages after `pb.set_loglevel("warning")` (#520).
 - `pb.set_loglevel()` takes effect at any time. The Rust side caches logger levels, so lowering the level after an operation had run, for example from `warning` to `info`, left Rust records filtered until the Python session was restarted.
+- VCF: a record at POS 0 (a telomere) no longer panics in plain-gzip and remote files. Scans that need its position return an error that names the chromosome (biodatageeks/datafusion-bio-formats#306).
+- VCF: an INFO or FORMAT value that does not fit its declared type now gives an error that names the key, and no longer fails a scan that did not select this key (biodatageeks/datafusion-bio-formats#307).
+- VCF: files older than VCFv4.3 with two header lines of the same key and ID, such as two `##GATKCommandLine=<ID=ApplyVQSR,...>` lines written by GATK, can be read. The first line is kept, with a warning (biodatageeks/datafusion-bio-formats#308).
+- VCF: writing a record whose FORMAT values are all missing keeps its sample columns (biodatageeks/datafusion-bio-formats#296).
+- GFF/GTF: pushed-down filters return the same rows as the same filter applied after the scan. Filters on `start`, `phase`, `score` and repeated attributes could lose rows before, and percent-encoded attribute values are now decoded the same way on every read path (biodatageeks/datafusion-bio-formats#282).
+- `pb.depth()` in block mode (`per_base=False`) emits the coverage contig by contig when it merges the dense depth arrays, instead of holding the blocks of all contigs in memory (biodatageeks/datafusion-bio-functions#352).
 
 ## [0.38.0] - 2026-11-17
 

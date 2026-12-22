@@ -1,5 +1,6 @@
 import json
 import logging
+import threading
 import weakref as _weakref
 from contextlib import contextmanager
 from typing import Any, Dict, Iterator, NamedTuple, Optional, Sequence, Union
@@ -34,6 +35,7 @@ from polars_bio.polars_bio import (
     VcfWriteOptions,
     VcfZarrReadOptions,
     WriteOptions,
+    py_default_table_name,
     py_describe_bam,
     py_describe_cool,
     py_describe_cram,
@@ -5018,48 +5020,51 @@ def _lazy_scan(
         # 5. Stream with safety net
         df_stream = query_df.execute_stream()
         progress_bar = row_progress_bar()
-        remaining = int(n_rows) if n_rows is not None else None
-        rootless_row_count = 0
-        for r in df_stream:
-            out = pl.DataFrame(r.to_pyarrow())
-            # Source of truth: reapply the full predicate/projection client-side
-            # unless the helper certified the pushdown was complete.
-            if predicate is not None and needs_client_filter:
-                out = out.filter(predicate)
+        try:
+            remaining = int(n_rows) if n_rows is not None else None
+            rootless_row_count = 0
+            for r in df_stream:
+                out = pl.DataFrame(r.to_pyarrow())
+                # Source of truth: reapply the full predicate/projection client-side
+                # unless the helper certified the pushdown was complete.
+                if predicate is not None and needs_client_filter:
+                    out = out.filter(predicate)
 
-            if remaining is not None:
-                if remaining <= 0:
-                    break
-                if len(out) > remaining:
-                    out = out.head(remaining)
-                remaining -= len(out)
+                if remaining is not None:
+                    if remaining <= 0:
+                        break
+                    if len(out) > remaining:
+                        out = out.head(remaining)
+                    remaining -= len(out)
 
-            # Rootless projections such as ``pl.len()`` are whole-stream
-            # expressions. Applying them to each RecordBatch would emit partial
-            # aggregates, so retain only the total input height and evaluate once
-            # after the stream is exhausted. Arrow's NullArray has no value
-            # buffer, keeping this metadata-only even for very large counts.
-            if rootless_client_projection:
-                rootless_row_count += len(out)
+                # Rootless projections such as ``pl.len()`` are whole-stream
+                # expressions. Applying them to each RecordBatch would emit partial
+                # aggregates, so retain only the total input height and evaluate once
+                # after the stream is exhausted. Arrow's NullArray has no value
+                # buffer, keeping this metadata-only even for very large counts.
+                if rootless_client_projection:
+                    rootless_row_count += len(out)
+                    if remaining is not None and remaining <= 0:
+                        break
+                    continue
+
+                if with_columns is not None and needs_client_select:
+                    out = out.select(with_columns)
+
+                progress_bar.update(len(out))
+                yield out
                 if remaining is not None and remaining <= 0:
-                    break
-                continue
+                    return
 
-            if with_columns is not None and needs_client_select:
-                out = out.select(with_columns)
-
-            progress_bar.update(len(out))
-            yield out
-            if remaining is not None and remaining <= 0:
-                return
-
-        if rootless_client_projection:
-            virtual_rows = pa.record_batch(
-                [pa.nulls(rootless_row_count)], names=["__polars_bio_row"]
-            ).drop_columns(["__polars_bio_row"])
-            out = pl.DataFrame(virtual_rows).select(with_columns)
-            progress_bar.update(len(out))
-            yield out
+            if rootless_client_projection:
+                virtual_rows = pa.record_batch(
+                    [pa.nulls(rootless_row_count)], names=["__polars_bio_row"]
+                ).drop_columns(["__polars_bio_row"])
+                out = pl.DataFrame(virtual_rows).select(with_columns)
+                progress_bar.update(len(out))
+                yield out
+        finally:
+            progress_bar.close()
 
     return register_io_source(_overlap_source, schema=original_schema)
 
@@ -5318,6 +5323,27 @@ def _format_to_string(input_format: InputFormat) -> str:
         return "unknown"
 
 
+# A table is replaced by a deregister and a register, so registrations under
+# one name must not interleave these steps or the schema lookup that follows
+# them. Other names do not wait.
+_table_name_locks: Dict[str, Any] = {}
+_table_name_locks_guard = threading.Lock()
+
+
+def _table_name_lock(path, name, input_format):
+    if name is None:
+        name = py_default_table_name(path, input_format)
+    # DataFusion lowercases unquoted table names, so "Sample" and "sample"
+    # are one table and must share one lock.
+    with _table_name_locks_guard:
+        return _table_name_locks.setdefault(name.lower(), threading.Lock())
+
+
+def _register_named_table(context, path, name, input_format, read_options):
+    with _table_name_lock(path, name, input_format):
+        return py_register_table(context, path, name, input_format, read_options)
+
+
 @contextmanager
 def _registered_table_lease(context, path, name, input_format, read_options):
     """Keep a private table registered only while acquiring its query plan."""
@@ -5352,8 +5378,9 @@ def _read_file(
             # Get schema WITHOUT materializing data - critical for large files!
             schema = py_get_table_schema(ctx, table.name)
     else:
-        table = py_register_table(ctx, path, None, input_format, read_options)
-        schema = py_get_table_schema(ctx, table.name)
+        with _table_name_lock(path, None, input_format):
+            table = py_register_table(ctx, path, None, input_format, read_options)
+            schema = py_get_table_schema(ctx, table.name)
 
     # Extract ALL metadata from schema (works for all formats!)
     from polars_bio.metadata_extractors import extract_all_schema_metadata

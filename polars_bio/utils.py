@@ -100,19 +100,22 @@ def _lazy_scan(
 
         df_stream = query_df.execute_stream()
         progress_bar = row_progress_bar()
-        for r in df_stream:
-            py_df = r.to_pyarrow()
-            df = pl.DataFrame(py_df)
-            # Apply Python-level predicate only if DataFusion predicate pushdown failed
-            if predicate is not None and needs_client_filter:
-                df = df.filter(predicate)
-            # Apply Python-level projection if DataFusion projection failed or projection pushdown is disabled
-            if with_columns is not None and (
-                not projection_pushdown or not datafusion_projection_applied
-            ):
-                df = df.select(with_columns)
-            progress_bar.update(len(df))
-            yield df
+        try:
+            for r in df_stream:
+                py_df = r.to_pyarrow()
+                df = pl.DataFrame(py_df)
+                # Apply Python-level predicate only if DataFusion predicate pushdown failed
+                if predicate is not None and needs_client_filter:
+                    df = df.filter(predicate)
+                # Apply Python-level projection if DataFusion projection failed or projection pushdown is disabled
+                if with_columns is not None and (
+                    not projection_pushdown or not datafusion_projection_applied
+                ):
+                    df = df.select(with_columns)
+                progress_bar.update(len(df))
+                yield df
+        finally:
+            progress_bar.close()
 
     return register_io_source(_overlap_source, schema=original_schema)
 
