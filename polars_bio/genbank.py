@@ -2,20 +2,19 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Mapping, Sequence
 
 import polars as pl
 
 from ._frame_metadata import get_metadata as _get_frame_metadata
 from ._frame_metadata import set_metadata as _set_frame_metadata
 from .context import _resolve_zero_based, ctx
-from .io import _read_file
+from .io import _read_file, _register_named_table
 from .polars_bio import (
     GenBankReadOptions,
     InputFormat,
     PyObjectStorageOptions,
     ReadOptions,
-    py_register_table,
 )
 
 _FEATURE_COLUMNS = ("record_id", "type", "start", "end", "strand", "location", "parts")
@@ -40,6 +39,17 @@ def _options(view, fields, zero, storage):
     return ReadOptions(
         genbank_read_options=GenBankReadOptions(view, fields, zero, storage)
     )
+
+
+def _replayable(inputs):
+    """Keep iterable expressions available for both discovery and execution."""
+    if (
+        len(inputs) == 1
+        and isinstance(inputs[0], Iterable)
+        and not isinstance(inputs[0], (str, bytes, Mapping, pl.Series, pl.Expr))
+    ):
+        return (list(inputs[0]),)
+    return inputs
 
 
 def _roots(expressions):
@@ -84,6 +94,7 @@ class _FeatureScan(pl.LazyFrame):
         return frame
 
     def select(self, *exprs, **named_exprs):
+        exprs = _replayable(exprs)
         roots = tuple(_roots((*exprs, *named_exprs.values())))
         if all(n in _FEATURES or n in self._fields for n in roots):
             return super().select(*exprs, **named_exprs)
@@ -91,6 +102,7 @@ class _FeatureScan(pl.LazyFrame):
         return frame.select(*exprs, **named_exprs)
 
     def filter(self, *predicates, **constraints):
+        predicates = _replayable(predicates)
         filters = (*self._filters, (predicates, constraints))
         frame = self._resolve((), filters).select([*_FEATURE_COLUMNS, *self._fields])
         return _FeatureScan(frame, self._scan, self._fields, filters)
@@ -141,6 +153,8 @@ def scan_genbank(
             zero_based=zero,
         )
 
+    if qualifier_fields is not None and not isinstance(qualifier_fields, str):
+        qualifier_fields = list(qualifier_fields)
     frame = scan(qualifier_fields)
     if view == "features":
         fields = ["qualifiers"] if qualifier_fields is None else list(qualifier_fields)
@@ -181,4 +195,4 @@ def register_genbank(
     opts = _options(
         view, qualifier_fields, _resolve_zero_based(use_zero_based), storage
     )
-    py_register_table(ctx, str(path), name, InputFormat.GenBank, opts)
+    _register_named_table(ctx, str(path), name, InputFormat.GenBank, opts)

@@ -266,3 +266,35 @@ def test_explicit_compression_and_large_record(tmp_path):
         )
     finally:
         pb.set_option(key, previous)
+
+
+def test_iterable_qualifiers_survive_repeated_projections():
+    features = pb.scan_genbank(
+        SAMPLE, "features", qualifier_fields=iter(["protein_id"])
+    )
+    assert (
+        features.filter(pl.col("type") == "gene").collect().columns[-1] == "protein_id"
+    )
+    filtered = features.filter(expr for expr in [pl.col("gene") == "abc"])
+    assert filtered.select(c for c in ["gene", "type"]).collect().rows() == [
+        ("abc", "gene")
+    ]
+    assert filtered.select("note").collect().rows() == [('has "quotes" and a /slash',)]
+
+
+def test_concurrent_genbank_registration_under_one_name():
+    from threading import Barrier
+
+    barrier = Barrier(6)
+
+    def register(i):
+        barrier.wait(timeout=10)
+        pb.register_genbank(SAMPLE, "GB_Shared" if i % 2 else "gb_shared")
+
+    try:
+        with ThreadPoolExecutor(6) as pool:
+            for _ in range(4):
+                list(pool.map(register, range(6)))
+        assert pb.sql("SELECT count(*) FROM gb_shared").collect().item() == 2
+    finally:
+        pb.ctx.deregister_table("gb_shared")
