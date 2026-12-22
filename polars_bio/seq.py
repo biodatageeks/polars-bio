@@ -634,12 +634,15 @@ def orfs(
         include_protein=include_protein,
         use_zero_based=zero_based,
     )
+    orf_column = _ORF_COLUMN
+    while orf_column in names:
+        orf_column += "_"
     out = (
-        lf.with_columns(found.alias(_ORF_COLUMN))
+        lf.with_columns(found.alias(orf_column))
         .drop(sequence_col)
-        .explode(_ORF_COLUMN)
-        .drop_nulls(_ORF_COLUMN)
-        .unnest(_ORF_COLUMN)
+        .explode(orf_column)
+        .drop_nulls(orf_column)
+        .unnest(orf_column)
     )
     from ._metadata import set_coordinate_system
 

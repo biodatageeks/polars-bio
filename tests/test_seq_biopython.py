@@ -1265,3 +1265,24 @@ def test_trim_quality_broadcasts_a_literal_quality():
     df = pl.DataFrame({"s": ["ACGT", "ACGT"]})
     out = df.select(t=s().seq.trim_quality(pl.lit("##II"), leading=20))["t"]
     assert out.to_list() == [{"sequence": "GT", "quality_scores": "II"}] * 2
+
+
+@pytest.mark.parametrize("sequence_col", ["sequence", "__polars_bio_orf"])
+def test_pb_orfs_preserves_columns_with_internal_names(sequence_col):
+    labels = {"__polars_bio_orf": ["id"], "__polars_bio_orf_": ["other"]}
+    labels.pop(sequence_col, None)
+    df = pl.DataFrame({**labels, sequence_col: ["ATGAAATAA"]})
+    out = pb.orfs(df.lazy(), sequence_col=sequence_col, min_len=1).collect()
+    assert out.columns == [*labels, *ORF_FIELDS]
+    assert out.select(list(labels)).to_dict(as_series=False) == labels
+
+
+def test_trim_quality_broadcasts_a_literal_sequence():
+    df = pl.DataFrame({"q": ["##II", "IIII", None]})
+    expr = pl.lit("ACGT").seq.trim_quality("q", leading=20).alias("trimmed")
+    assert df.select(expr)["trimmed"].to_list() == [
+        {"sequence": "GT", "quality_scores": "II"},
+        {"sequence": "ACGT", "quality_scores": "IIII"},
+        None,
+    ]
+    assert df.clear().select(expr).height == 0

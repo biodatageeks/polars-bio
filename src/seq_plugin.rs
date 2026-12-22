@@ -527,15 +527,21 @@ fn trim_output(inputs: &[Field]) -> PolarsResult<Field> {
 
 #[polars_expr(output_type_func=trim_output)]
 fn seq_trim_quality(inputs: &[Series], kwargs: TrimKwargs) -> PolarsResult<Series> {
-    let seqs = inputs[0].str()?;
-    // Broadcast a single quality string (a literal), as Polars 1.x does
-    // before calling the plugin and Polars 2.x leaves to it.
-    let quals = if inputs[1].len() == 1 && seqs.len() != 1 {
-        inputs[1].new_from_index(0, seqs.len())
-    } else {
-        inputs[1].clone()
+    // Polars 2.x can pass either literal as a singleton. Broadcast to the
+    // other input's length, including zero for an empty batch.
+    let broadcast;
+    let (seqs, quals) = match (inputs[0].len(), inputs[1].len()) {
+        (1, n) if n != 1 => {
+            broadcast = inputs[0].new_from_index(0, n);
+            (&broadcast, &inputs[1])
+        },
+        (n, 1) if n != 1 => {
+            broadcast = inputs[1].new_from_index(0, n);
+            (&inputs[0], &broadcast)
+        },
+        _ => (&inputs[0], &inputs[1]),
     };
-    let quals = quals.str()?;
+    let (seqs, quals) = (seqs.str()?, quals.str()?);
     polars_ensure!(
         seqs.len() == quals.len(),
         ShapeMismatch: "seq_trim_quality: {} sequences but {} quality strings", seqs.len(), quals.len()
