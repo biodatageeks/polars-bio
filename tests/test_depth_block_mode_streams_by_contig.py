@@ -26,7 +26,9 @@ import polars as pl
 import polars_bio as pb
 
 def peak_mb():
-    return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024
+    # Darwin reports bytes, Linux reports KiB. Compare both in MiB.
+    rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    return rss / (2**20 if sys.platform == "darwin" else 1024)
 
 path = sys.argv[1]
 before = peak_mb()
@@ -50,7 +52,9 @@ print(json.dumps({"before": before, "after": after, "kept": kept.height, **out.r
 def _write_bam(path):
     header = {
         "HD": {"VN": "1.6", "SO": "coordinate"},
-        "SQ": [{"SN": f"c{i:03}{NAME_PAD}", "LN": CONTIG_LEN} for i in range(N_CONTIGS)],
+        "SQ": [
+            {"SN": f"c{i:03}{NAME_PAD}", "LN": CONTIG_LEN} for i in range(N_CONTIGS)
+        ],
     }
     seq = "A" * OPS_PER_READ
     qual = pysam.qualitystring_to_array("I" * OPS_PER_READ)

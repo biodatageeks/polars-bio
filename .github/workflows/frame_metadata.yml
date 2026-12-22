@@ -28,8 +28,7 @@ jobs:
       fail-fast: false
       matrix:
         python: ['3.11', '3.12', '3.13', '3.14']
-        # Polars 2 jobs test the standalone provider ahead of application PR #478.
-        polars: ['polars==1.40.0', 'polars>=1.40.0,<2', 'polars==2.0.0', 'polars>=2.1,<2.2']
+        polars: ['polars==1.40.0', 'polars>=1.40.0,<2', 'polars==2.0.0', 'polars>=2.1,<2.2', 'polars>=2.2,<2.3']
     steps:
       - uses: actions/checkout@v5
         with:

@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Read GenBank records and features with `scan_genbank`, `read_genbank` and `register_genbank`. The custom Rust parser supports qualifier projection, compound locations and plain, gzip and BGZF input (#523).
 
 ### Changed
+- Added support for Polars 2.2. The supported range is now `polars>=1.40.0,<2.3`.
 - `datafusion-bio-formats` moved to v1.17.2 and `datafusion-bio-function-*` to v0.27.4. The fixes below come with them.
 
 ### Fixed
