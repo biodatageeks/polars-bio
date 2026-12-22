@@ -41,20 +41,32 @@ fn python_target(target: &str) -> Cow<'_, str> {
 /// earliest sensitive component, even if a full URL appears later.
 #[pyfunction]
 pub(crate) fn redact_url(mut message: String) -> String {
-    let url = message
-        .find("://")
-        .map(|pos| pos + 3)
-        .filter(|&start| message[start..].contains(['@', '?', '#']));
+    // A plan may list many URLs. Scan for delimiters just once.
+    let last_delimiter = message.rfind(['?', '#']);
+    let url = message.match_indices("://").find_map(|(pos, _)| {
+        let start = pos + 3;
+        let rest = &message[start..];
+        // An @ after the authority (e.g. an email in the diagnostic)
+        // does not identify URL credentials. Check subsequent URLs too.
+        let authority = rest.split('/').next().unwrap_or_default();
+        (authority.contains('@') || last_delimiter.is_some_and(|i| i >= start)).then_some(start)
+    });
     let query = message.match_indices('?').find_map(|(pos, _)| {
         // Preserve ordinary questions and standalone SQL placeholders.
         message[pos + 1..]
             .starts_with(|c: char| !c.is_whitespace())
             .then_some(pos)
     });
-    if let Some(start) = [url, query, message.find("%3F"), message.find("%3f")]
-        .into_iter()
-        .flatten()
-        .min()
+    if let Some(start) = [
+        url,
+        query,
+        message.find("%3F"),
+        message.find("%3f"),
+        message.find("%23"),
+    ]
+    .into_iter()
+    .flatten()
+    .min()
     {
         message.truncate(start);
         message.push_str("[redacted]");
@@ -122,6 +134,8 @@ mod tests {
             "path: reads.fasta?sig=secret, url: https://host/reads.fasta?sig=secret",
             "regions.bed%3Fsig%3Dsecret",
             "regions.bed%3fsig%3dsecret",
+            "path=regions.bed%23secret: stat started",
+            "s3://bucket/plain and https://user:secret@host/file",
         ] {
             let message = redact_url(format!("Reading {url}"));
             assert!(message.starts_with("Reading "));
@@ -129,6 +143,7 @@ mod tests {
         }
         for plain in [
             "Reading s3://bucket/file",
+            "Loaded https://bucket.example.com/file, owner: john@example.com",
             "where x = ? and y = ?",
             "Retry?",
         ] {
