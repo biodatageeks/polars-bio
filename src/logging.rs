@@ -1,20 +1,16 @@
 //! Bridge from Rust `log` records to Python's `logging` module.
 
 use std::borrow::Cow;
-use std::sync::OnceLock;
 
 use log::{LevelFilter, Log, Metadata, Record};
 use pyo3::prelude::*;
-use pyo3_log::{Caching, Logger, ResetHandle};
+use pyo3_log::{Caching, Logger};
 
 /// Root of the Python logger hierarchy that receives every Rust record.
 const PYTHON_ROOT: &str = "polars_bio";
 
 /// Most verbose level forwarded to Python; matches `pyo3_log`'s default.
 const MAX_LEVEL: LevelFilter = LevelFilter::Debug;
-
-/// Handle to the installed bridge's cache of Python loggers and their levels.
-static LEVEL_CACHE: OnceLock<ResetHandle> = OnceLock::new();
 
 /// Forwards Rust log records to Python loggers under `polars_bio`.
 ///
@@ -40,6 +36,18 @@ fn python_target(target: &str) -> Cow<'_, str> {
     }
 }
 
+/// Signed URLs can also occur in dependency messages, query plans and
+/// provider options. Keep the diagnostic prefix and omit the sensitive tail.
+fn redact_url(message: &mut String) {
+    if let Some(pos) = message.find("://") {
+        let start = pos + 3;
+        if message[start..].contains(['@', '?', '#']) {
+            message.truncate(start);
+            message.push_str("[redacted]");
+        }
+    }
+}
+
 impl Log for PolarsBioLogger {
     fn enabled(&self, metadata: &Metadata) -> bool {
         let target = python_target(metadata.target());
@@ -53,9 +61,11 @@ impl Log for PolarsBioLogger {
 
     fn log(&self, record: &Record) {
         let target = python_target(record.target());
+        let mut message = record.args().to_string();
+        redact_url(&mut message);
         self.inner.log(
             &Record::builder()
-                .args(*record.args())
+                .args(format_args!("{message}"))
                 .level(record.level())
                 .target(&target)
                 .module_path(record.module_path())
@@ -75,34 +85,36 @@ impl Log for PolarsBioLogger {
 /// The `log` crate's global logger is a static inside this module's binary, so
 /// a logger installed by another extension module, such as the `datafusion`
 /// Python package with its own `pyo3_log`, does not collide with this one.
-/// Installing fails only if a logger is already set inside this binary, that
-/// is if this module is initialised twice, and then `LEVEL_CACHE` already
-/// refers to the bridge that stays installed.
 pub(crate) fn init(py: Python<'_>) -> PyResult<()> {
-    let inner = Logger::new(py, Caching::LoggersAndLevels)?;
-    let level_cache = inner.reset_handle();
+    // Python invalidates its level cache when the application reconfigures
+    // logging. Caching levels again here would miss inherited level changes.
+    let inner = Logger::new(py, Caching::Loggers)?;
     if log::set_boxed_logger(Box::new(PolarsBioLogger { inner })).is_ok() {
         log::set_max_level(MAX_LEVEL);
-        let _ = LEVEL_CACHE.set(level_cache);
     }
     Ok(())
 }
 
-/// Drops the cached Python logger levels so the next record re-reads them.
-///
-/// The bridge caches each Python logger's level the first time a target logs,
-/// to filter later records without taking the GIL. Python code that changes a
-/// level has to call this, or records stay filtered by the old level.
-#[pyfunction]
-pub(crate) fn py_reset_log_level_cache() {
-    if let Some(level_cache) = LEVEL_CACHE.get() {
-        level_cache.reset();
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use super::python_target;
+    use super::{python_target, redact_url};
+
+    #[test]
+    fn credentials_are_removed_from_embedded_urls() {
+        for url in [
+            "https://bucket.invalid/file?sig=secret",
+            "s3://user:secret@bucket/file",
+            "https://bucket.invalid/file#secret",
+        ] {
+            let mut message = format!("Reading {url}");
+            redact_url(&mut message);
+            assert!(message.starts_with("Reading "));
+            assert!(!message.contains("secret"));
+        }
+        let mut plain = String::from("Reading s3://bucket/file");
+        redact_url(&mut plain);
+        assert_eq!(plain, "Reading s3://bucket/file");
+    }
 
     #[test]
     fn dependency_targets_move_under_polars_bio() {

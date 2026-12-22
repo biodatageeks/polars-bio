@@ -334,6 +334,19 @@ fn py_default_table_name(path: String, input_format: InputFormat) -> String {
 }
 
 fn default_table_name(path: &str, input_format: &InputFormat) -> String {
+    // A generated name appears separately in schema and query logs. Exclude
+    // URL signatures before looking for the filename (a token can contain /).
+    let path = if let Some((_, url)) = path.split_once("://") {
+        let path = url.split(['?', '#']).next().unwrap_or(url);
+        // An authority-only URL can include userinfo in its last component.
+        if path.contains('/') {
+            path
+        } else {
+            path.rsplit_once('@').map_or(path, |(_, host)| host)
+        }
+    } else {
+        path
+    };
     if *input_format == InputFormat::Cool {
         // Cooler URIs address a group inside the file
         // (contacts.mcool::/resolutions/10000): derive the default
@@ -1541,7 +1554,6 @@ impl PyBgenMatrixReader {
 #[pymodule]
 fn polars_bio(py: Python, m: &Bound<PyModule>) -> PyResult<()> {
     logging::init(py)?;
-    m.add_function(wrap_pyfunction!(logging::py_reset_log_level_cache, m)?)?;
     m.add_function(wrap_pyfunction!(range_operation_frame, m)?)?;
     m.add_function(wrap_pyfunction!(range_operation_lazy, m)?)?;
     m.add_function(wrap_pyfunction!(range_operation_scan, m)?)?;

@@ -360,3 +360,57 @@ def test_default_level_follows_application_logging(root_level):
             assert library == [], library
         """
     )
+
+
+def test_rust_logs_follow_changes_to_inherited_root_level():
+    _run_logging_script(
+        """
+        import logging
+        import polars as pl
+        import polars_bio as pb
+
+        names = []
+        class Capture(logging.Handler):
+            def emit(self, record):
+                if record.levelno == logging.INFO:
+                    names.append(record.name)
+
+        root = logging.getLogger()
+        root.addHandler(Capture())
+        frame = pl.DataFrame({"chrom": ["chr1"], "start": [1], "end": [3]})
+        frame.config_meta.set(coordinate_system_zero_based=True)
+        for level in [logging.WARNING, logging.INFO, logging.WARNING, logging.INFO]:
+            root.setLevel(level)
+            names.clear()
+            pb.overlap(frame, frame, output_type="polars.DataFrame")
+            enabled = level == logging.INFO
+            assert ("polars_bio.operation" in names) == enabled, names
+            assert any(
+                n.startswith("polars_bio.datafusion_bio_function_ranges.")
+                for n in names
+            ) == enabled, names
+        """
+    )
+
+
+@pytest.mark.parametrize("fmt", ["fasta", "fastq"])
+def test_signed_urls_are_not_logged_or_used_as_table_names(fmt):
+    _run_logging_script(
+        f"""
+        import io
+        import logging
+        import polars_bio as pb
+
+        output = io.StringIO()
+        logging.basicConfig(stream=output, level=logging.INFO)
+        # Registration and schema discovery use the fixed schema without a fetch.
+        url = "https://user:fakepassword@example.invalid/reads.{fmt}?sig=fakesignature"
+        pb.register_{fmt}(url, "explicit_name")
+        pb.scan_{fmt}(url).collect_schema()
+        messages = output.getvalue().lower()
+        assert "registered for path" in messages, messages
+        assert "fakepassword" not in messages, messages
+        assert "fakesignature" not in messages, messages
+        assert pb.ctx.table_exist("reads")
+        """
+    )

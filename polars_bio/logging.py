@@ -1,7 +1,5 @@
 import logging
 
-from polars_bio.polars_bio import py_reset_log_level_cache
-
 # No level is set at import: until `set_loglevel` is called, the library follows
 # the application's logging configuration.
 logger = logging.getLogger("polars_bio")
@@ -39,10 +37,9 @@ def set_loglevel(level: str):
         the `polars_bio` logger hierarchy, for example
         `polars_bio.datafusion_bio_function_ranges.physical_planner`.
 
-        The level can be changed at any time, also after operations have run.
-        Change it with this function rather than with
-        `logging.getLogger("polars_bio").setLevel()`: the Rust side caches logger
-        levels, and only this function refreshes that cache.
+        Changes take effect on subsequent records, even after operations have
+        run. Until you set a library level, changes to the root logger's level
+        also apply to Rust records.
 
         Example:
         ```python
@@ -57,4 +54,3 @@ def set_loglevel(level: str):
     if level not in _LEVELS:
         raise ValueError(f"{level} is not a valid log level")
     logger.setLevel(_LEVELS[level])
-    py_reset_log_level_cache()

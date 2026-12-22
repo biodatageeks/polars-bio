@@ -17,7 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - `pb.set_loglevel()` now also filters log records from the Rust dependency crates. Since 0.37.0 those records went to top-level Python loggers outside the `polars_bio` hierarchy, so an application with its root logger at `INFO` or `DEBUG` still received the interval-join planner's `INFO` messages after `pb.set_loglevel("warning")` (#520).
-- `pb.set_loglevel()` takes effect at any time. The Rust side caches logger levels, so lowering the level after an operation had run, for example from `warning` to `info`, left Rust records filtered until the Python session was restarted.
+- Rust logs now follow application level changes until you set a library level. Calls to `pb.set_loglevel()` also take effect after operations have run.
+- Rust log messages redact URLs containing user credentials, query strings or fragments. Automatically generated table names omit URL queries and fragments.
 - VCF: a record at POS 0 (a telomere) no longer panics in plain-gzip and remote files. Scans that need its position return an error that names the chromosome (biodatageeks/datafusion-bio-formats#306).
 - VCF: an INFO or FORMAT value that does not fit its declared type now gives an error that names the key, and no longer fails a scan that did not select this key (biodatageeks/datafusion-bio-formats#307).
 - VCF: files older than VCFv4.3 with two header lines of the same key and ID, such as two `##GATKCommandLine=<ID=ApplyVQSR,...>` lines written by GATK, can be read. The first line is kept, with a warning (biodatageeks/datafusion-bio-formats#308).
