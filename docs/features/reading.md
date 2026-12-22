@@ -895,9 +895,11 @@ The `register_*` functions follow the same setting as `scan_*` and `read_*`, so
 table records the coordinate system it uses, which range operations read when
 you pass the table name. A bare VCF/BCF path passed to a range operation is
 still read **0-based** (see the table below), so pairing it with a table
-registered with the defaults raises `CoordinateSystemMismatchError`; register
-that table with `use_zero_based=True`, or pass a `scan_*` frame instead of the
-path.
+registered with the defaults raises `CoordinateSystemMismatchError`. To keep
+1-based coordinates, register both inputs and pass their table names, or scan
+both inputs and pass the two frames. To pair a registered table with a bare
+VCF or BCF path using the path reader's default settings, register the table
+with `use_zero_based=True`.
 
 ```python
 import polars_bio as pb
