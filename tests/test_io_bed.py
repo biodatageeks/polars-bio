@@ -55,8 +55,20 @@ class TestBED:
 
         projection = pb.sql("select chrom, start, `end`, name from test_bed").collect()
         assert projection["chrom"][0] == "chr16"
-        # Note: register_* functions currently use Rust-side default (0-based)
-        # TODO: Update register_* to respect global config
+        # register_* follows the global setting, 1-based by default (#536):
+        # start is the on-disk BED start + 1, end is unchanged.
+        assert projection["start"][1] == 66700001
+        assert projection["end"][2] == 63934965
+
+    def test_register_table_zero_based(self):
+        pb.register_bed(
+            f"{DATA_DIR}/io/bed/chr16_fragile_site.bed.bgz",
+            "test_bed_zero_based",
+            use_zero_based=True,
+        )
+        projection = pb.sql(
+            "select chrom, start, `end`, name from test_bed_zero_based"
+        ).collect()
         # 0-based half-open coordinates match the on-disk BED record exactly
         # (chr16  63917502  63934965). See issue #413: the end must NOT be
         # decremented in 0-based mode.

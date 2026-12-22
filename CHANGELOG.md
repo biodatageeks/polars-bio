@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - VCF: writing a record whose FORMAT values are all missing keeps its sample columns (biodatageeks/datafusion-bio-formats#296).
 - GFF/GTF: pushed-down filters return the same rows as the same filter applied after the scan. Filters on `start`, `phase`, `score` and repeated attributes could lose rows before, and percent-encoded attribute values are now decoded the same way on every read path (biodatageeks/datafusion-bio-formats#282).
 - `pb.depth()` in block mode (`per_base=False`) emits the coverage contig by contig when it merges the dense depth arrays, instead of holding the blocks of all contigs in memory (biodatageeks/datafusion-bio-functions#352).
+- `register_vcf`, `register_bcf`, `register_gff`, `register_gtf`, `register_bed`, `register_bam`, `register_sam`, `register_cram` and `register_pairs` now honour the coordinate system setting and take a `use_zero_based` parameter, like `scan_*` and `read_*`. By default they register 1-based starts, as documented, so `pb.sql` returns the same values as `scan_*`. **This changes the `start` values that `register_*` users got before**: all of them except `register_pairs` registered 0-based starts whatever the setting, so `pb.sql` returned `(99, 100)` for a VCF record at POS 100 where `scan_vcf` returned `(100, 100)`. Pass `use_zero_based=True` to keep the old values. `register_pairs` already returned 1-based positions but ignored the global setting (#536).
 
 ## [0.38.0] - 2026-11-17
 
