@@ -9,11 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - Read GenBank records and features with `scan_genbank`, `read_genbank` and `register_genbank`. The custom Rust parser supports qualifier projection, compound locations and plain, gzip and BGZF input (#523).
+- `pb.set_loglevel()` accepts `"error"` and `"critical"`, to hide polars-bio warnings (and errors) without calling `logging.getLogger("polars_bio").setLevel()` directly.
 
 ### Changed
 - `datafusion-bio-formats` moved to v1.17.2 and `datafusion-bio-function-*` to v0.27.4. The fixes below come with them.
+- polars-bio no longer sets the `polars_bio` logger to `WARNING` at import. Until `pb.set_loglevel()` is called, its records follow the application's logging configuration: an application whose root logger is at `INFO` or `DEBUG` now also receives polars-bio's own `INFO`/`DEBUG` records, and one without logging configuration still sees warnings only. Call `pb.set_loglevel("warning")` to keep the previous filtering.
+- Log records from the Rust dependency crates (DataFusion, `datafusion-bio-format-*`, `datafusion-bio-function-*`) are emitted under the `polars_bio` logger hierarchy, for example `polars_bio.datafusion_bio_function_ranges.physical_planner` instead of `datafusion_bio_function_ranges.physical_planner`. Logging configuration that addressed the old top-level logger names needs the `polars_bio.` prefix (#520).
 
 ### Fixed
+- `pb.set_loglevel()` now also filters log records from the Rust dependency crates. Since 0.37.0 those records went to top-level Python loggers outside the `polars_bio` hierarchy, so an application with its root logger at `INFO` or `DEBUG` still received the interval-join planner's `INFO` messages after `pb.set_loglevel("warning")` (#520).
+- Rust logs now follow application level changes until you set a library level. Calls to `pb.set_loglevel()` also take effect after operations have run.
+- Rust logs and Polars IO source errors redact URL credentials and signed query strings, including those in object paths without a URL scheme. Automatically generated table names omit URL queries and fragments.
 - VCF: a record at POS 0 (a telomere) no longer panics in plain-gzip and remote files. Scans that need its position return an error that names the chromosome (biodatageeks/datafusion-bio-formats#306).
 - VCF: an INFO or FORMAT value that does not fit its declared type now gives an error that names the key, and no longer fails a scan that did not select this key (biodatageeks/datafusion-bio-formats#307).
 - VCF: files older than VCFv4.3 with two header lines of the same key and ID, such as two `##GATKCommandLine=<ID=ApplyVQSR,...>` lines written by GATK, can be read. The first line is kept, with a warning (biodatageeks/datafusion-bio-formats#308).
