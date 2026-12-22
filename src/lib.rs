@@ -1554,6 +1554,7 @@ impl PyBgenMatrixReader {
 #[pymodule]
 fn polars_bio(py: Python, m: &Bound<PyModule>) -> PyResult<()> {
     logging::init(py)?;
+    m.add_function(wrap_pyfunction!(logging::redact_url, m)?)?;
     m.add_function(wrap_pyfunction!(range_operation_frame, m)?)?;
     m.add_function(wrap_pyfunction!(range_operation_lazy, m)?)?;
     m.add_function(wrap_pyfunction!(range_operation_scan, m)?)?;

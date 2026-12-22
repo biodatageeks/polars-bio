@@ -36,16 +36,30 @@ fn python_target(target: &str) -> Cow<'_, str> {
     }
 }
 
-/// Signed URLs can also occur in dependency messages, query plans and
-/// provider options. Keep the diagnostic prefix and omit the sensitive tail.
-fn redact_url(message: &mut String) {
-    if let Some(pos) = message.find("://") {
-        let start = pos + 3;
-        if message[start..].contains(['@', '?', '#']) {
-            message.truncate(start);
-            message.push_str("[redacted]");
-        }
+/// OpenDAL logs object paths without a scheme and can include both an
+/// encoded request URI and the original path in the same error. Cut at the
+/// earliest sensitive component, even if a full URL appears later.
+#[pyfunction]
+pub(crate) fn redact_url(mut message: String) -> String {
+    let url = message
+        .find("://")
+        .map(|pos| pos + 3)
+        .filter(|&start| message[start..].contains(['@', '?', '#']));
+    let query = message.match_indices('?').find_map(|(pos, _)| {
+        // Preserve ordinary questions and standalone SQL placeholders.
+        message[pos + 1..]
+            .starts_with(|c: char| !c.is_whitespace())
+            .then_some(pos)
+    });
+    if let Some(start) = [url, query, message.find("%3F"), message.find("%3f")]
+        .into_iter()
+        .flatten()
+        .min()
+    {
+        message.truncate(start);
+        message.push_str("[redacted]");
     }
+    message
 }
 
 impl Log for PolarsBioLogger {
@@ -61,8 +75,7 @@ impl Log for PolarsBioLogger {
 
     fn log(&self, record: &Record) {
         let target = python_target(record.target());
-        let mut message = record.args().to_string();
-        redact_url(&mut message);
+        let message = redact_url(record.args().to_string());
         self.inner.log(
             &Record::builder()
                 .args(format_args!("{message}"))
@@ -105,15 +118,22 @@ mod tests {
             "https://bucket.invalid/file?sig=secret",
             "s3://user:secret@bucket/file",
             "https://bucket.invalid/file#secret",
+            "path=reads.fastq?sig=secret: stat started",
+            "path: reads.fasta?sig=secret, url: https://host/reads.fasta?sig=secret",
+            "regions.bed%3Fsig%3Dsecret",
+            "regions.bed%3fsig%3dsecret",
         ] {
-            let mut message = format!("Reading {url}");
-            redact_url(&mut message);
+            let message = redact_url(format!("Reading {url}"));
             assert!(message.starts_with("Reading "));
             assert!(!message.contains("secret"));
         }
-        let mut plain = String::from("Reading s3://bucket/file");
-        redact_url(&mut plain);
-        assert_eq!(plain, "Reading s3://bucket/file");
+        for plain in [
+            "Reading s3://bucket/file",
+            "where x = ? and y = ?",
+            "Retry?",
+        ] {
+            assert_eq!(redact_url(plain.to_string()), plain);
+        }
     }
 
     #[test]

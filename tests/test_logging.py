@@ -414,3 +414,68 @@ def test_signed_urls_are_not_logged_or_used_as_table_names(fmt):
         assert pb.ctx.table_exist("reads")
         """
     )
+
+
+def test_signed_http_reads_do_not_log_query_strings(tmp_path):
+    # BED supports full HTTP collection through the shared OpenDAL layer.
+    from functools import partial
+    from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+    from threading import Thread
+    from urllib.parse import unquote
+
+    filename = "regions.bed"
+    (tmp_path / filename).write_text("chr1\t1\t10\n")
+    requests = []
+
+    class Handler(SimpleHTTPRequestHandler):
+        def translate_path(self, path):
+            # OpenDAL may percent-encode the query as part of the object key.
+            return super().translate_path(unquote(path))
+
+        def do_GET(self):
+            requests.append(unquote(self.path))
+            super().do_GET()
+
+        def log_message(self, *_args):
+            pass
+
+    handler = partial(Handler, directory=str(tmp_path))
+    with ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
+        thread = Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            url = f"http://127.0.0.1:{server.server_port}/{filename}?sig=fakesignature"
+            _run_logging_script(
+                f"""
+                import io
+                import logging
+                import traceback
+                import polars as pl
+                import polars_bio as pb
+
+                output = io.StringIO()
+                logging.basicConfig(stream=output, level=logging.DEBUG)
+                def read(path):
+                    return pb.scan_bed(path, max_retries=0, timeout=10).collect()
+
+                result = read({url!r})
+                assert result["chrom"].to_list() == ["chr1"]
+                missing = {url!r}.replace("regions.bed", "missing.bed")
+                try:
+                    read(missing)
+                except pl.exceptions.ComputeError as error:
+                    assert "[redacted]" in str(error), error
+                    assert "fakesignature" not in traceback.format_exc().lower()
+                else:
+                    raise AssertionError("Expected the missing object to fail")
+                messages = output.getvalue().lower()
+                assert "opendal" in messages, messages
+                assert "fakesignature" not in messages, [
+                    line for line in messages.splitlines() if "fakesignature" in line
+                ]
+                """
+            )
+            assert any("sig=fakesignature" in path for path in requests), requests
+        finally:
+            server.shutdown()
+            thread.join()
