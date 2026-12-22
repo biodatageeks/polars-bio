@@ -35,7 +35,7 @@ def read_bed(request):
             return pb.read_bed(path, use_zero_based=True)
         if request.param == "scan":
             return pb.scan_bed(path, use_zero_based=True).collect()
-        pb.register_bed(path, "bed_regression")
+        pb.register_bed(path, "bed_regression", use_zero_based=True)
         return pb.sql("SELECT * FROM bed_regression").collect()
 
     return collect

@@ -7,7 +7,11 @@ faithfully, and always report whether the caller must reapply client-side.
 
 from typing import Any, List, Optional, Tuple
 
-from .predicate_translator import PredicateTranslationError, plan_predicate_pushdown
+from .predicate_translator import (
+    PredicateTranslationError,
+    _quote_ident,
+    plan_predicate_pushdown,
+)
 
 
 def _root_names(item: Any) -> Optional[List[str]]:
@@ -133,7 +137,7 @@ def apply_projection_pushdown(
             log.warning("empty projection pushdown skipped (bind): %s", exc)
         return query_df, True
     try:
-        select_exprs = [query_df.parse_sql_expr(f'"{c}"') for c in cols]
+        select_exprs = [query_df.parse_sql_expr(_quote_ident(c)) for c in cols]
         query_df = query_df.select(*select_exprs)
     except Exception as exc:  # parse_sql_expr / select binding failure
         log.warning("projection pushdown skipped (bind): %s", exc)

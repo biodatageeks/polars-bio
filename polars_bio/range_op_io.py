@@ -200,19 +200,22 @@ def range_lazy_scan(
         df_lazy.schema()
         df_stream = df_lazy.execute_stream()
         progress_bar = row_progress_bar()
-        for r in df_stream:
-            py_df = r.to_pyarrow()
-            df = pl.DataFrame(py_df)
-            # Handle predicate and column projection
-            if predicate is not None:
-                df = df.filter(predicate)
-            # Apply Python-level projection if DataFusion projection failed or projection pushdown is disabled
-            if with_columns is not None and (
-                not projection_pushdown or not datafusion_projection_applied
-            ):
-                df = df.select(with_columns)
-            progress_bar.update(len(df))
-            yield df
+        try:
+            for r in df_stream:
+                py_df = r.to_pyarrow()
+                df = pl.DataFrame(py_df)
+                # Handle predicate and column projection
+                if predicate is not None:
+                    df = df.filter(predicate)
+                # Apply Python-level projection if DataFusion projection failed or projection pushdown is disabled
+                if with_columns is not None and (
+                    not projection_pushdown or not datafusion_projection_applied
+                ):
+                    df = df.select(with_columns)
+                progress_bar.update(len(df))
+                yield df
+        finally:
+            progress_bar.close()
 
     return register_io_source(_range_source, schema=schema)
 
