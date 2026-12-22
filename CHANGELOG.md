@@ -10,6 +10,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - Biopython-parity sequence operations (#512). `.seq.translate()` gains `stop_symbol`, `cds` (Biopython's complete-CDS validation; an invalid row raises) and `ambiguous="biopython"` (`B`/`Z`/`J` letters), with existing calls unchanged. New `seq` expressions: `cds_status` (why a row is not a complete CDS, for filtering before `cds=True`), `transcribe`, `back_transcribe`, `expected_errors` (vsearch `--fastq_maxee`), `min_quality`, `max_quality`, `orfs` (`List[Struct]`), `find_motif` (IUPAC, `nt_search`), `gc_content_windows`, `gc_skew`, `molecular_weight`, `hash` (XXH3-64, optionally strand-canonical) and `trim_quality` (Trimmomatic `LEADING`/`TRAILING`/`SLIDINGWINDOW`, returning the trimmed sequence and quality together). `pb.orfs()` returns one row per ORF tagged with its coordinate system, ready for `pb.overlap` and the other range operations. Positions from `orfs` and `find_motif` follow the coordinate-system setting, so with the default 1-based setting motif positions are `nt_search`'s plus one. Results match Biopython 1.88 and Trimmomatic 0.39 on golden corpora. The same kernels are available in `pb.sql` as `seq_*` functions. See the new "Coming from Biopython" docs page.
 
+### Changed
+- `datafusion-bio-formats` moved to v1.17.2 and `datafusion-bio-function-*` to v0.27.4. The fixes below come with them.
+
+### Fixed
+- VCF: a record at POS 0 (a telomere) no longer panics in plain-gzip and remote files. Scans that need its position return an error that names the chromosome (biodatageeks/datafusion-bio-formats#306).
+- VCF: an INFO or FORMAT value that does not fit its declared type now gives an error that names the key, and no longer fails a scan that did not select this key (biodatageeks/datafusion-bio-formats#307).
+- VCF: files older than VCFv4.3 with two header lines of the same key and ID, such as two `##GATKCommandLine=<ID=ApplyVQSR,...>` lines written by GATK, can be read. The first line is kept, with a warning (biodatageeks/datafusion-bio-formats#308).
+- VCF: writing a record whose FORMAT values are all missing keeps its sample columns (biodatageeks/datafusion-bio-formats#296).
+- GFF/GTF: pushed-down filters return the same rows as the same filter applied after the scan. Filters on `start`, `phase`, `score` and repeated attributes could lose rows before, and percent-encoded attribute values are now decoded the same way on every read path (biodatageeks/datafusion-bio-formats#282).
+- `pb.depth()` in block mode (`per_base=False`) emits the coverage contig by contig when it merges the dense depth arrays, instead of holding the blocks of all contigs in memory (biodatageeks/datafusion-bio-functions#352).
+
 ## [0.38.0] - 2026-11-17
 
 ### Added

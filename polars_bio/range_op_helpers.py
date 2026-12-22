@@ -9,19 +9,39 @@ from polars_bio.polars_bio import (
     RangeOp,
     RangeOptions,
     ReadOptions,
+    drop_released_range_tables,
     range_operation_frame,
     range_operation_scan,
+    release_range_tables,
 )
 
 from ._metadata import set_coordinate_system
 from ._path_utils import path_format_suffix
 from .logging import logger
-from .range_op_io import _df_to_reader, _get_schema, _is_lazyframe_like, range_lazy_scan
+from .range_op_io import (
+    _df_to_reader,
+    _get_schema,
+    _is_lazyframe_like,
+    _unused_range_table_names,
+    range_lazy_scan,
+)
 
 try:
     import pandas as pd
 except ImportError:
     pd = None
+
+
+def _collect_range_result(ctx: BioSessionContext, run, collect):
+    # The providers resolve their input tables by name only when the result is
+    # collected, and eager calls may run in several threads at once, so each
+    # call registers its inputs under names of its own.
+    drop_released_range_tables()
+    table_names = _unused_range_table_names(ctx)
+    try:
+        return collect(run(table_names))
+    finally:
+        release_range_tables(ctx, list(table_names))
 
 
 def _get_zero_based_from_filter_op(filter_op: FilterOp) -> bool:
@@ -265,14 +285,19 @@ def range_operation(
             )
             return _set_result_metadata(result, zero_based)
         elif output_type == "polars.DataFrame":
-            result = range_operation_scan(
+            result = _collect_range_result(
                 ctx,
-                df1,
-                df2,
-                range_options,
-                read_options1,
-                read_options2,
-            ).to_polars()
+                lambda table_names: range_operation_scan(
+                    ctx,
+                    df1,
+                    df2,
+                    range_options,
+                    read_options1,
+                    read_options2,
+                    table_names=table_names,
+                ),
+                lambda df: df.to_polars(),
+            )
             return _set_result_metadata(result, zero_based)
         elif output_type == "pandas.DataFrame":
             if pd is None:
@@ -280,16 +305,26 @@ def range_operation(
                     "pandas is not installed. Install pandas or "
                     "use `polars-bio[pandas]`."
                 )
-            result = range_operation_scan(
+            result = _collect_range_result(
                 ctx,
-                df1,
-                df2,
-                range_options,
-                read_options1,
-                read_options2,
-            ).to_pandas()
+                lambda table_names: range_operation_scan(
+                    ctx,
+                    df1,
+                    df2,
+                    range_options,
+                    read_options1,
+                    read_options2,
+                    table_names=table_names,
+                ),
+                lambda df: df.to_pandas(),
+            )
             return _set_result_metadata(result, zero_based)
         elif output_type == "datafusion.DataFrame":
+            # The returned DataFrame resolves its input tables by name only
+            # when it is executed, so it must not share `s1`/`s2` with later
+            # calls. The tables are file providers and stay registered for the
+            # life of the process: the DataFrame may be executed at any time,
+            # and it cannot hold a weak reference to tie their removal to.
             return range_operation_scan(
                 ctx,
                 df1,
@@ -297,6 +332,7 @@ def range_operation(
                 range_options,
                 read_options1,
                 read_options2,
+                table_names=_unused_range_table_names(ctx),
             )
         else:
             raise ValueError(
@@ -356,10 +392,14 @@ def range_operation(
             # at the start of range_operation() when output_type != "polars.LazyFrame"
             df1_reader = _df_to_reader(df1, range_options.columns_1[0])
             df2_reader = _df_to_reader(df2, range_options.columns_2[0])
-            result = range_operation_frame(ctx, df1_reader, df2_reader, range_options)
+
+            def run(table_names):
+                return range_operation_frame(
+                    ctx, df1_reader, df2_reader, range_options, table_names=table_names
+                )
 
             if output_type == "polars.DataFrame":
-                result_df = result.to_polars()
+                result_df = _collect_range_result(ctx, run, lambda df: df.to_polars())
                 return _set_result_metadata(result_df, zero_based)
             elif output_type == "pandas.DataFrame":
                 if pd is None:
@@ -367,7 +407,7 @@ def range_operation(
                         "pandas is not installed. Install pandas or "
                         "use `polars-bio[pandas]`."
                     )
-                result_df = result.to_pandas()
+                result_df = _collect_range_result(ctx, run, lambda df: df.to_pandas())
                 return _set_result_metadata(result_df, zero_based)
             else:
                 raise ValueError(

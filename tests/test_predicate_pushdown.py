@@ -398,86 +398,39 @@ class TestPredicatePushdownEndToEnd:
             assert (result_pushdown["type"] == "gene").all()
             assert (result_pushdown["start"] > 250000).all()
 
-    def test_performance_improvement(self, test_file):
-        """Test that predicate pushdown provides performance improvement."""
-        import time
+    # No timing here: on a file of this size the ratio of two run times is noise.
+    @pytest.mark.parametrize(
+        "columns, predicate",
+        [
+            (["chrom", "start", "end", "type"], pl.col("chrom") == "chrY"),
+            (
+                ["chrom", "start", "end", "type", "ID"],
+                (pl.col("chrom") == "chrY")
+                & (pl.col("start") < 500000)
+                & (pl.col("end") > 510000),
+            ),
+        ],
+        ids=["core_columns", "attribute_column"],
+    )
+    def test_pushdown_returns_the_same_rows(self, test_file, columns, predicate):
+        """The same rows with and without predicate and projection pushdown."""
 
-        predicate = pl.col("chrom") == "chrY"
+        def rows(pushdown):
+            return (
+                pb.scan_gff(
+                    test_file,
+                    predicate_pushdown=pushdown,
+                    projection_pushdown=pushdown,
+                )
+                .select(columns)
+                .filter(predicate)
+                .collect()
+                .sort(columns)
+            )
 
-        # Measure pushdown performance
-        start_time = time.time()
-        result_pushdown = (
-            pb.scan_gff(test_file, predicate_pushdown=True, projection_pushdown=True)
-            .select(["chrom", "start", "end", "type"])
-            .filter(predicate)
-            .collect()
-        )
-        pushdown_time = time.time() - start_time
-
-        # Measure no-pushdown performance
-        start_time = time.time()
-        result_no_pushdown = (
-            pb.scan_gff(test_file, predicate_pushdown=False, projection_pushdown=False)
-            .select(["chrom", "start", "end", "type"])
-            .filter(predicate)
-            .collect()
-        )
-        no_pushdown_time = time.time() - start_time
-
-        # Results should be identical
-        assert len(result_pushdown) == len(result_no_pushdown)
-
-        # With small datasets, the overhead may dominate, so just check that it works correctly
-        # The important thing is that results are identical and pushdown doesn't break anything
-        speedup = (
-            no_pushdown_time / pushdown_time if pushdown_time > 0 else float("inf")
-        )
-        # For small datasets, speedup may be less than 2x due to overhead, so just verify > 0.1x (not broken)
-        assert (
-            speedup > 0.1
-        ), f"Expected reasonable performance, got {speedup:.2f}x (may be overhead-dominated with small dataset)"
-
-    def test_attribute_field_performance_improvement(self, test_file):
-        """Test that predicate pushdown with attribute field extraction still provides performance improvement."""
-        import time
-
-        predicate = (
-            (pl.col("chrom") == "chrY")
-            & (pl.col("start") < 500000)
-            & (pl.col("end") > 510000)
-        )
-
-        # Measure pushdown performance with attribute field
-        start_time = time.time()
-        result_pushdown = (
-            pb.scan_gff(test_file, predicate_pushdown=True, projection_pushdown=True)
-            .select(["chrom", "start", "end", "type", "ID"])
-            .filter(predicate)
-            .collect()
-        )
-        pushdown_time = time.time() - start_time
-
-        # Measure no-pushdown performance with attribute field
-        start_time = time.time()
-        result_no_pushdown = (
-            pb.scan_gff(test_file, predicate_pushdown=False, projection_pushdown=False)
-            .select(["chrom", "start", "end", "type", "ID"])
-            .filter(predicate)
-            .collect()
-        )
-        no_pushdown_time = time.time() - start_time
-
-        # Results should be identical
-        assert len(result_pushdown) == len(result_no_pushdown)
-        assert result_pushdown.columns == result_no_pushdown.columns
-
-        # With small datasets, the overhead may dominate, so just check that it works correctly
-        speedup = (
-            no_pushdown_time / pushdown_time if pushdown_time > 0 else float("inf")
-        )
-        assert (
-            speedup > 0.1
-        ), f"Expected reasonable performance with attribute fields, got {speedup:.2f}x (may be overhead-dominated with small dataset)"
+        with_pushdown = rows(True)
+        assert len(with_pushdown) > 0
+        assert with_pushdown.equals(rows(False))
 
     def test_no_predicate_pushdown_fallback(self, test_file):
         """Test that disabling predicate pushdown still works correctly."""

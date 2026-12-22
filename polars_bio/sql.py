@@ -23,7 +23,6 @@ from polars_bio.polars_bio import (
     VcfReadOptions,
     VcfZarrReadOptions,
     py_read_sql,
-    py_register_table,
     py_register_view,
 )
 
@@ -32,6 +31,7 @@ from .io import (
     _lazy_scan,
     _normalize_bigbed_schema_mode,
     _normalize_read_tag_type_hints,
+    _register_named_table,
     _validate_bcf_genotype_output,
     _validate_bgen_genotype_fields,
     _validate_bgen_genotype_output,
@@ -216,7 +216,7 @@ class SQL:
             genotype_output=genotype_output,
         )
         read_options = ReadOptions(vcf_read_options=vcf_read_options)
-        py_register_table(ctx, path, name, InputFormat.Vcf, read_options)
+        _register_named_table(ctx, path, name, InputFormat.Vcf, read_options)
 
     @staticmethod
     def register_vcf_zarr(
@@ -249,7 +249,7 @@ class SQL:
             genotype_encoding_raw=genotype_encoding_raw,
         )
         read_options = ReadOptions(vcf_zarr_read_options=vcf_zarr_read_options)
-        py_register_table(ctx, path, name, InputFormat.VcfZarr, read_options)
+        _register_named_table(ctx, path, name, InputFormat.VcfZarr, read_options)
 
     @staticmethod
     def register_gff(
@@ -323,7 +323,7 @@ class SQL:
             object_storage_options=object_storage_options,
         )
         read_options = ReadOptions(gff_read_options=gff_read_options)
-        py_register_table(ctx, path, name, InputFormat.Gff, read_options)
+        _register_named_table(ctx, path, name, InputFormat.Gff, read_options)
 
     @staticmethod
     def register_gtf(
@@ -379,7 +379,7 @@ class SQL:
             object_storage_options=object_storage_options,
         )
         read_options = ReadOptions(gtf_read_options=gtf_read_options)
-        py_register_table(ctx, path, name, InputFormat.Gtf, read_options)
+        _register_named_table(ctx, path, name, InputFormat.Gtf, read_options)
 
     @staticmethod
     def register_fastq(
@@ -450,7 +450,7 @@ class SQL:
             object_storage_options=object_storage_options,
         )
         read_options = ReadOptions(fastq_read_options=fastq_read_options)
-        py_register_table(ctx, path, name, InputFormat.Fastq, read_options)
+        _register_named_table(ctx, path, name, InputFormat.Fastq, read_options)
 
     @staticmethod
     def register_bed(
@@ -534,7 +534,7 @@ class SQL:
             object_storage_options=object_storage_options,
         )
         read_options = ReadOptions(bed_read_options=bed_read_options)
-        py_register_table(ctx, path, name, InputFormat.Bed, read_options)
+        _register_named_table(ctx, path, name, InputFormat.Bed, read_options)
 
     @staticmethod
     def register_fasta(
@@ -588,7 +588,7 @@ class SQL:
             object_storage_options=object_storage_options,
         )
         read_options = ReadOptions(fasta_read_options=fasta_read_options)
-        py_register_table(ctx, path, name, InputFormat.Fasta, read_options)
+        _register_named_table(ctx, path, name, InputFormat.Fasta, read_options)
 
     @staticmethod
     def _register_msa(
@@ -621,7 +621,7 @@ class SQL:
             comment_prefix=comment_prefix,
         )
         read_options = ReadOptions(msa_read_options=msa_read_options)
-        py_register_table(ctx, path, name, input_format, read_options)
+        _register_named_table(ctx, path, name, input_format, read_options)
 
     @staticmethod
     def register_a2m(
@@ -823,7 +823,7 @@ class SQL:
             zero_based=_resolve_zero_based(use_zero_based),
         )
         read_options = ReadOptions(bigwig_read_options=bigwig_read_options)
-        py_register_table(ctx, path, name, InputFormat.BigWig, read_options)
+        _register_named_table(ctx, path, name, InputFormat.BigWig, read_options)
 
     @staticmethod
     def register_bigbed(
@@ -858,7 +858,7 @@ class SQL:
             schema=_normalize_bigbed_schema_mode(schema),
         )
         read_options = ReadOptions(bigbed_read_options=bigbed_read_options)
-        py_register_table(ctx, path, name, InputFormat.BigBed, read_options)
+        _register_named_table(ctx, path, name, InputFormat.BigBed, read_options)
 
     @staticmethod
     def register_cool(
@@ -894,7 +894,7 @@ class SQL:
             zero_based=_resolve_zero_based(use_zero_based),
         )
         read_options = ReadOptions(cool_read_options=cool_read_options)
-        py_register_table(ctx, path, name, InputFormat.Cool, read_options)
+        _register_named_table(ctx, path, name, InputFormat.Cool, read_options)
 
     @staticmethod
     def register_view(name: str, query: str) -> None:
@@ -1013,7 +1013,7 @@ class SQL:
             tag_type_hints=tag_type_hints,
         )
         read_options = ReadOptions(bam_read_options=bam_read_options)
-        py_register_table(ctx, path, name, InputFormat.Bam, read_options)
+        _register_named_table(ctx, path, name, InputFormat.Bam, read_options)
 
     @staticmethod
     def register_sam(
@@ -1057,7 +1057,7 @@ class SQL:
             tag_type_hints=tag_type_hints,
         )
         read_options = ReadOptions(bam_read_options=bam_read_options)
-        py_register_table(ctx, path, name, InputFormat.Sam, read_options)
+        _register_named_table(ctx, path, name, InputFormat.Sam, read_options)
 
     @staticmethod
     def register_cram(
@@ -1130,7 +1130,7 @@ class SQL:
             tag_type_hints=tag_type_hints,
         )
         read_options = ReadOptions(cram_read_options=cram_read_options)
-        py_register_table(ctx, path, name, InputFormat.Cram, read_options)
+        _register_named_table(ctx, path, name, InputFormat.Cram, read_options)
 
     @staticmethod
     def register_pairs(
@@ -1186,7 +1186,7 @@ class SQL:
             object_storage_options=object_storage_options,
         )
         read_options = ReadOptions(pairs_read_options=pairs_read_options)
-        py_register_table(ctx, path, name, InputFormat.Pairs, read_options)
+        _register_named_table(ctx, path, name, InputFormat.Pairs, read_options)
 
     @staticmethod
     def register_bgen(
@@ -1260,7 +1260,7 @@ class SQL:
             zero_based=_resolve_zero_based(use_zero_based),
         )
         read_options = ReadOptions(bgen_read_options=bgen_read_options)
-        py_register_table(ctx, path, name, InputFormat.Bgen, read_options)
+        _register_named_table(ctx, path, name, InputFormat.Bgen, read_options)
 
     @staticmethod
     def register_pgen(
@@ -1356,7 +1356,7 @@ class SQL:
             zero_based=_resolve_zero_based(use_zero_based),
         )
         read_options = ReadOptions(pgen_read_options=pgen_read_options)
-        py_register_table(ctx, path, name, InputFormat.Pgen, read_options)
+        _register_named_table(ctx, path, name, InputFormat.Pgen, read_options)
 
     @staticmethod
     def sql(query: str) -> pl.LazyFrame:
