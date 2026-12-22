@@ -196,3 +196,10 @@ def test_identity_projection_reapplies_select_when_filter_needs_extra_column():
     assert out is df
     assert needs_select is True
     assert df.selected == (("expr", '"count"'), ("expr", '"chrom1"'))
+
+
+def test_projection_quotes_embedded_double_quote():
+    df = _StubDF()
+    _, needs_select = apply_projection_pushdown(df, ['a"b'], log=LOG)
+    assert needs_select is False
+    assert df.selected == (("expr", '"a""b"'),)

@@ -413,10 +413,20 @@ def test_vcf_path_resolution_uses_reader_default(global_zero_based, path, expect
 
 
 def test_registered_vcf_table_with_same_path(check_mode, adjacent_vcf):
-    pb.register_vcf(adjacent_vcf, "adjacent_vcf_table")
+    # A VCF path uses the reader's default ReadOptions (0-based); register the
+    # table in the same system to pair them.
+    pb.register_vcf(adjacent_vcf, "adjacent_vcf_table", use_zero_based=True)
     outcome, coord_warnings, message = run_overlap("adjacent_vcf_table", adjacent_vcf)
     assert outcome == 2, message
     assert not coord_warnings, coord_warnings
+
+
+def test_registered_vcf_table_default_vs_same_path(check_mode, adjacent_vcf):
+    """register_vcf is 1-based by default (#536), the bare path 0-based: the
+    pair must fail loudly instead of overlapping shifted coordinates."""
+    pb.register_vcf(adjacent_vcf, "adjacent_vcf_table_1based")
+    outcome, _, message = run_overlap("adjacent_vcf_table_1based", adjacent_vcf)
+    assert outcome is CoordinateSystemMismatchError, message
 
 
 @pytest.mark.parametrize("order", ["vcf-first", "vcf-second"])

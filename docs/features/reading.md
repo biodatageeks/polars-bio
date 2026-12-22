@@ -35,6 +35,7 @@ The matrix below summarizes which [performance features](#performance-features) 
 | [A2M](../api/reading.md#polars_bio.data_input.read_a2m)     | :white_check_mark: |  ❌  | :white_check_mark: | :white_check_mark: | :white_check_mark: |
 | [A3M](../api/reading.md#polars_bio.data_input.read_a3m)     | :white_check_mark: |  ❌  | :white_check_mark: | :white_check_mark: | :white_check_mark: |
 | [Stockholm](../api/reading.md#polars_bio.data_input.read_sto) | :white_check_mark: | :white_check_mark: (multi-alignment files, on `//`) | :white_check_mark: | :white_check_mark: | :white_check_mark: |
+| [GenBank](../api/reading.md#polars_bio.genbank.scan_genbank) | :white_check_mark: | :white_check_mark: (record boundaries) | :white_check_mark: | :white_check_mark: (name, record_id, type) | :white_check_mark: |
 | [GFF3](../api/reading.md#polars_bio.data_input.read_gff)    | :white_check_mark: | :white_check_mark: (TBI/CSI) | :white_check_mark: | :white_check_mark: | :white_check_mark:  |
 | [GTF](../api/reading.md#polars_bio.data_input.read_gtf)     | :white_check_mark: | :white_check_mark: (TBI/CSI) | :white_check_mark: | :white_check_mark: | :white_check_mark:  |
 | [Pairs](../api/reading.md#polars_bio.data_input.read_pairs) | :white_check_mark: | :white_check_mark: (TBI/CSI) | :white_check_mark: | :white_check_mark: | :white_check_mark:  |
@@ -340,6 +341,26 @@ with profiling evidence in [bio-formats #256](https://github.com/biodatageeks/da
 ## Format-specific notes
 
 Most formats work through the generic `read_*`/`scan_*`/`register_*` API with no extra options. The formats below expose additional capabilities or behaviors worth knowing about.
+
+### GenBank records and features
+
+Use `pb.scan_genbank(path)` to read one row per LOCUS. The columns are `name`, `length`, `molecule_type`, `topology`, `division`, `date`, `definition`, `accession`, `version`, `organism`, `taxonomy` and `sequence`. The length is the declared number of bases for nucleotide records or amino acids for protein records. Protein records have `molecule_type="protein"`. CONTIG-only records have a null sequence. Select the columns you need to avoid assembling unused sequences.
+
+```python
+features = pb.scan_genbank("assembly.gbk.gz", view="features")
+proteins = features.filter(pl.col("type") == "CDS").select("record_id", "protein_id", "translation")
+```
+
+Feature rows contain `record_id` (the parent LOCUS name), `type`, `start`, `end`, `strand`, `location`, `parts` and `qualifiers`. The qualifier map groups repeated values into lists in file order. A valueless flag has a list containing null. Polars 1.x exposes key/value structs and Polars 2.x exposes a map. Promoting a qualifier returns its first value. Declare `qualifier_fields=["gene", "qualifiers"]` to use both a scalar column and the full map throughout a query. SQL registration accepts the same view and qualifier options.
+
+```python
+pb.register_genbank("assembly.gbk", "annotations", view="features", qualifier_fields=["gene"])
+genes = pb.sql("SELECT record_id, gene, start, end FROM annotations WHERE type = 'gene'")
+```
+
+Numeric bounds follow `use_zero_based`, or the session coordinate setting when omitted. The location text retains GenBank numbering. For local compounds, scalar bounds give the envelope and `parts` gives intervals in traversal order. For origin-spanning or remote locations the scalar bounds are null. Remote parts have null local coordinates. A between-base site is empty in half-open coordinates and has null closed bounds.
+
+Plain files and BGZF files can use multiple partitions at complete record boundaries. Local BGZF reads use a sibling GZI when available. Ordinary gzip uses a single decoding stream. Local files, S3, GCS and Azure use the same reader options as the other sequence formats.
 
 ### BGEN
 
@@ -885,6 +906,36 @@ format_fields = vcf_schema.filter(pl.col("field_type") == "FORMAT")
 ## Coordinate systems support
 
 polars-bio supports both **0-based half-open** and **1-based closed** coordinate systems for genomic ranges operations. By **default**, it uses **1-based closed** coordinates, which is the native format for VCF, GFF, and SAM/BAM files.
+
+### Tables registered for SQL
+
+The `register_*` functions follow the same setting as `scan_*` and `read_*`, so
+`pb.sql` returns the same `start` values as a scan of the same file. Pass
+`use_zero_based=True` or `False` to override the global setting
+(`datafusion.bio.coordinate_system_zero_based`) for one table. The registered
+table records the coordinate system it uses, which range operations read when
+you pass the table name. A bare VCF/BCF path passed to a range operation is
+still read **0-based** (see the table below), so pairing it with a table
+registered with the defaults raises `CoordinateSystemMismatchError`. To keep
+1-based coordinates, register both inputs and pass their table names, or scan
+both inputs and pass the two frames. To pair a registered table with a bare
+VCF or BCF path using the path reader's default settings, register the table
+with `use_zero_based=True`.
+
+```python
+import polars_bio as pb
+
+pb.register_vcf("variants.vcf", "variants")  # 1-based closed by default
+pb.register_vcf("variants.vcf", "variants_0", use_zero_based=True)  # 0-based half-open
+pb.sql('SELECT chrom, start, "end" FROM variants').collect()
+```
+
+!!! warning "Changed after 0.38.0"
+    Up to 0.38.0, `register_vcf`, `register_bcf`, `register_gff`, `register_gtf`,
+    `register_bed`, `register_bam`, `register_sam` and `register_cram` ignored
+    the global setting and always registered **0-based** starts, and
+    `register_pairs` always registered 1-based positions. Queries that relied on
+    the old 0-based starts need `use_zero_based=True`.
 
 ### Migrating from 0.36.2 to 0.37.0
 
